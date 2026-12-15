@@ -1,0 +1,1085 @@
+"""Command-line entry point for the v0.1 validator."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+from .checks import (
+    AuditResult,
+    add_summary,
+    check_batch,
+    check_condition,
+    check_counts_values,
+    check_data_input,
+    check_design_pairs,
+    check_design_replicates,
+    check_design_subject_reuse,
+    check_duplicate_genes,
+    check_duplicate_sample_ids,
+    check_gene_column,
+    check_gene_id_versions,
+    check_id_matching,
+    check_input_provenance,
+    check_integer_counts,
+    check_library_sizes,
+    check_missing_expression,
+    check_near_duplicate_levels,
+    check_organism,
+    check_pairing_declaration,
+    check_placeholders,
+    check_processing_description,
+    check_processed_distribution,
+    check_raw_counts,
+    check_raw_header_duplicates,
+    check_recommended,
+    check_replicates,
+    check_required_columns,
+    check_rows,
+    check_size_factors,
+    check_strandedness,
+    check_subject_sex_consistency,
+    check_transposed_matrix,
+    check_whitespace,
+    is_processed_input,
+    matrix_sample_ids,
+)
+from .config import (
+    ANALYSIS_TYPES,
+    DESIGN_TYPES,
+    INPUT_DATA_TYPES,
+    AuditConfig,
+    ConfigError,
+    config_help,
+    resolve_config,
+    validate_config,
+)
+from .loaders import load_counts, load_metadata, read_header
+from .report import (
+    build_audit,
+    write_audit,
+    write_data_dictionary,
+    write_report,
+)
+
+
+def _run_rule(
+    result: AuditResult,
+    rule_id: str,
+    check: Callable[..., Any],
+    *args: Any,
+    performed: bool = True,
+    reason: str = "",
+    affected: str | None = None,
+    observed: str | None = None,
+    default: Any = None,
+    **kwargs: Any,
+) -> Any:
+    """Run one existing check and record its result, including PASS."""
+    if not performed:
+        result.not_performed(rule_id, reason, affected=affected)
+        return default
+    first_issue = len(result.issues)
+    try:
+        value = check(*args, result, **kwargs)
+    except Exception as exc:
+        result.check_error(
+            rule_id,
+            f"{type(exc).__name__}: {exc}",
+            affected=affected,
+        )
+        return default
+    result.record_check(
+        rule_id, first_issue, affected=affected, observed=observed
+    )
+    return value
+
+
+def _guard_direct(
+    result: AuditResult,
+    rule_id: str,
+    check: Callable[..., Any],
+    *args: Any,
+    affected: str | None = None,
+    **kwargs: Any,
+) -> tuple[bool, Any]:
+    """Run a check outside _run_rule; record ERROR and keep going."""
+    try:
+        return True, check(*args, result, **kwargs)
+    except Exception as exc:
+        result.check_error(
+            rule_id,
+            f"{type(exc).__name__}: {exc}",
+            affected=affected,
+        )
+        return False, None
+
+
+def _write_outputs(
+    result: AuditResult,
+    out: Path,
+    metadata_path: Path,
+    counts_path: Path,
+    dataset: dict[str, int] | None,
+    config: AuditConfig | None,
+    verdict: str | None = None,
+) -> tuple[Path, Path]:
+    audit = build_audit(
+        result,
+        metadata_path,
+        counts_path,
+        dataset=dataset,
+        config=config,
+        verdict=verdict,
+    )
+    audit_path = write_audit(audit, out)
+    report_path = write_report(audit, out)
+    return audit_path, report_path
+
+
+def _write_error(
+    exc: Exception,
+    out: Path,
+    metadata_path: Path,
+    counts_path: Path,
+    config: AuditConfig | None,
+    prefix: str,
+) -> int:
+    result = AuditResult()
+    result.add(
+        "blocking",
+        "CHECK_ERROR",
+        f"{prefix}: {type(exc).__name__}: {exc}",
+        "Fix the reported problem and run the validator again.",
+    )
+    result.record_check(
+        "A2-020",
+        0,
+        affected="validator",
+        observed="Validation did not complete.",
+    )
+    result.not_performed(
+        "A2-021",
+        "Validation stopped before FASTQ inventory could run.",
+        affected="FASTQ files",
+    )
+    result.not_performed(
+        "A2-022",
+        "Validation stopped before any repository lookup could run.",
+        affected="repository records",
+    )
+    print(f"ERROR: {prefix}: {exc}")
+    try:
+        audit_path, report_path = _write_outputs(
+            result,
+            out,
+            metadata_path,
+            counts_path,
+            dataset=None,
+            config=config,
+            verdict="ERROR",
+        )
+    except Exception as write_exc:
+        print(
+            f"ERROR: Could not write audit/report to '{out}': "
+            f"{type(write_exc).__name__}: {write_exc}"
+        )
+        return 2
+
+    print(f"Report: {report_path}")
+    print(f"Audit:  {audit_path}")
+    return 2
+
+
+def run(
+    metadata_path: Path,
+    counts_path: Path,
+    out_dir: Path,
+    *,
+    config: AuditConfig | None = None,
+    config_path: Path | str | None = None,
+    analysis_type: str | None = None,
+    input_data_type: str | None = None,
+    design_variables: Iterable[str] | None = None,
+    pairing_variable: str | None = None,
+    design_type: str | None = None,
+    processing_description: str | None = None,
+    outlier_mad: float | None = None,
+) -> int:
+    out = Path(out_dir)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        for stale_name in ("metadata_clean.tsv", "data_dictionary.md"):
+            stale = out / stale_name
+            if stale.exists():
+                stale.unlink()
+    except OSError as exc:
+        print(
+            f"ERROR: Cannot prepare output directory '{out}' "
+            f"or remove stale outputs: {exc}"
+        )
+        return 2
+
+    try:
+        if config is not None:
+            if any(
+                value is not None
+                for value in (
+                    config_path,
+                    analysis_type,
+                    input_data_type,
+                    design_variables,
+                    pairing_variable,
+                    design_type,
+                    processing_description,
+                    outlier_mad,
+                )
+            ):
+                raise ConfigError(
+                    "Pass either a prepared AuditConfig or config options, not both."
+                )
+            resolved = validate_config(config)
+        else:
+            resolved = resolve_config(
+                config_path=Path(config_path) if config_path is not None else None,
+                analysis_type=analysis_type,
+                input_data_type=input_data_type,
+                design_variables=design_variables,
+                pairing_variable=pairing_variable,
+                design_type=design_type,
+                processing_description=processing_description,
+                outlier_mad=outlier_mad,
+            )
+    except ConfigError as exc:
+        return _write_error(
+            exc,
+            out,
+            Path(metadata_path),
+            Path(counts_path),
+            None,
+            "Invalid analysis configuration",
+        )
+
+    try:
+        return _run(Path(metadata_path), Path(counts_path), out, resolved)
+    except Exception as exc:
+        return _write_error(
+            exc,
+            out,
+            Path(metadata_path),
+            Path(counts_path),
+            resolved,
+            "The validator could not complete",
+        )
+
+
+def _run(
+    metadata_path: Path, counts_path: Path, out: Path, config: AuditConfig
+) -> int:
+    md = load_metadata(metadata_path)
+    counts = load_counts(counts_path)
+
+    result = AuditResult()
+
+    # These checks need resources that count-matrix v1 does not receive.
+    result.not_performed(
+        "A2-021",
+        (
+            "No FASTQ files are supplied with the count-matrix v1 input; "
+            "FASTQ inventory and R1/R2 pairing are deferred to Phase 3."
+        ),
+        affected="FASTQ files",
+    )
+    result.not_performed(
+        "A2-022",
+        (
+            "No repository accession or network lookup is configured in "
+            "this deterministic v1 run."
+        ),
+        affected="repository records",
+    )
+
+    _run_rule(
+        result,
+        "A2-001",
+        check_raw_header_duplicates,
+        read_header(metadata_path),
+        "Metadata",
+        affected="metadata header",
+        observed="Metadata header has no duplicate columns.",
+    )
+    _run_rule(
+        result,
+        "A2-001",
+        check_raw_header_duplicates,
+        read_header(counts_path),
+        "Count matrix",
+        affected="count matrix header",
+        observed="Count-matrix header has no duplicate columns.",
+    )
+
+    has_sample_id = "sample_id" in md.columns
+    has_condition = "condition" in md.columns
+    has_batch = "batch" in md.columns
+    has_replicate_id = "biological_replicate_id" in md.columns
+    has_gene_id = "gene_id" in counts.columns
+
+    missing = _run_rule(
+        result,
+        "A2-002",
+        check_required_columns,
+        md,
+        config=config,
+        affected="metadata schema",
+        observed="All required metadata columns are present.",
+        default=[],
+    )
+    _run_rule(
+        result,
+        "META-INPUT-001",
+        check_input_provenance,
+        md,
+        config=config,
+        affected="provenance fields",
+        observed="Provenance fields are complete when required.",
+    )
+    _run_rule(
+        result,
+        "A2-003",
+        check_rows,
+        md,
+        skip_fields=frozenset(missing),
+        affected="metadata rows",
+        observed="Every metadata row satisfies the value contract.",
+    )
+    _run_rule(
+        result,
+        "A2-004",
+        check_duplicate_sample_ids,
+        md,
+        performed=has_sample_id,
+        reason="Skipped because the sample_id column is missing.",
+        affected="sample_id",
+        observed="All sample IDs are unique.",
+    )
+    _run_rule(
+        result,
+        "A2-005",
+        check_whitespace,
+        md,
+        affected="metadata fields",
+        observed="No leading or trailing whitespace found.",
+    )
+    _run_rule(
+        result,
+        "META-NA-001",
+        check_placeholders,
+        md,
+        config=config,
+        affected="metadata fields",
+        observed="No placeholder values found.",
+    )
+    _run_rule(
+        result,
+        "META-SEX-001",
+        check_subject_sex_consistency,
+        md,
+        affected="subject_id",
+        observed="Sex values are consistent within each subject.",
+    )
+    _run_rule(
+        result,
+        "A2-007",
+        check_near_duplicate_levels,
+        md,
+        affected="metadata factor levels",
+        observed="No case or spacing variants of factor levels found.",
+    )
+    _run_rule(
+        result,
+        "A2-008",
+        check_recommended,
+        md,
+        affected="recommended metadata fields",
+        observed="Recommended fields are present and filled.",
+    )
+    _run_rule(
+        result,
+        "A2-009",
+        check_organism,
+        md,
+        performed="organism" in md.columns,
+        reason="Skipped because the organism column is missing.",
+        affected="organism",
+        observed="Organism is within supported scope.",
+    )
+    _run_rule(
+        result,
+        "A2-010",
+        check_strandedness,
+        md,
+        performed="strandedness" in md.columns,
+        reason="Skipped because the strandedness column is missing.",
+        affected="strandedness",
+        observed="Strandedness is resolved.",
+    )
+    _run_rule(
+        result,
+        "A2-011",
+        check_condition,
+        md,
+        performed=has_condition,
+        reason="Skipped because the condition column is missing.",
+        affected="condition",
+        observed="Condition levels and group sizes are usable.",
+    )
+    _run_rule(
+        result,
+        "A2-012",
+        check_replicates,
+        md,
+        performed=has_replicate_id and has_condition,
+        reason=(
+            "Skipped because biological_replicate_id or condition is missing."
+        ),
+        affected="biological_replicate_id",
+        observed="Each condition has at least two biological replicates.",
+    )
+    _run_rule(
+        result,
+        "A2-013",
+        check_batch,
+        md,
+        performed=has_batch and has_condition,
+        reason="Skipped because batch or condition is missing.",
+        affected="batch",
+        observed="Batch is not confounded with condition.",
+    )
+
+    _run_rule(
+        result,
+        "DESIGN-PAIR-002",
+        check_pairing_declaration,
+        md,
+        config=config,
+        affected="analysis configuration",
+        observed="Pairing declaration is consistent with design_type.",
+    )
+
+    unit_column = config.pairing_variable or "biological_replicate_id"
+    design_performed = has_condition and unit_column in md.columns
+    if design_performed:
+        first_issue = len(result.issues)
+        ok, evaluated = _guard_direct(
+            result,
+            "DESIGN-REP-001",
+            check_design_replicates,
+            md,
+            config=config,
+            affected="condition groups",
+        )
+        if not ok:
+            for design_rule in ("DESIGN-REP-002", "DESIGN-REP-003"):
+                result.not_performed(
+                    design_rule,
+                    "Not performed because the design-replicate check failed.",
+                    affected="condition groups",
+                )
+        elif evaluated == 0:
+            for design_rule in (
+                "DESIGN-REP-001",
+                "DESIGN-REP-002",
+                "DESIGN-REP-003",
+            ):
+                result.not_performed(
+                    design_rule,
+                    "Skipped because no non-empty condition group was found.",
+                    affected="condition groups",
+                )
+        else:
+            fired = {
+                issue.rule_id
+                for issue in result.issues[first_issue:]
+            }
+            if "DESIGN-REP-001" in fired:
+                design_rule = "DESIGN-REP-001"
+            elif "DESIGN-REP-002" in fired:
+                design_rule = "DESIGN-REP-002"
+            else:
+                design_rule = "DESIGN-REP-003"
+            result.record_check(
+                design_rule,
+                first_issue,
+                affected="condition groups",
+                observed="Independent units were counted per condition group.",
+            )
+    else:
+        for design_rule in (
+            "DESIGN-REP-001",
+            "DESIGN-REP-002",
+            "DESIGN-REP-003",
+        ):
+            result.not_performed(
+                design_rule,
+                (
+                    "Skipped because condition or the independent-unit column "
+                    f"'{unit_column}' is missing."
+                ),
+                affected="condition groups",
+            )
+
+    first_issue = len(result.issues)
+    ok, evaluated = _guard_direct(
+        result,
+        "DESIGN-REP-004",
+        check_design_subject_reuse,
+        md,
+        affected="subject_id",
+    )
+    # A zero return means the check already recorded NOT_PERFORMED and its reason.
+    if ok and evaluated:
+        result.record_check(
+            "DESIGN-REP-004",
+            first_issue,
+            affected="subject_id",
+            observed="Subject reuse was counted within each condition.",
+        )
+
+    if config.design_type != "paired":
+        result.not_performed(
+            "DESIGN-PAIR-001",
+            (
+                "Skipped because design_type is 'unpaired'; paired "
+                "completeness is not applicable."
+            ),
+            affected="paired subjects",
+        )
+    elif not (has_condition and config.pairing_variable in md.columns):
+        result.not_performed(
+            "DESIGN-PAIR-001",
+            (
+                "Skipped because condition or pairing_variable "
+                f"'{config.pairing_variable}' is missing."
+            ),
+            affected="paired subjects",
+        )
+    else:
+        first_issue = len(result.issues)
+        ok, evaluated = _guard_direct(
+            result,
+            "DESIGN-PAIR-001",
+            check_design_pairs,
+            md,
+            config=config,
+            affected=config.pairing_variable,
+        )
+        if not ok:
+            pass
+        elif evaluated:
+            result.record_check(
+                "DESIGN-PAIR-001",
+                first_issue,
+                affected=config.pairing_variable,
+                observed="Complete pairs were counted across condition levels.",
+            )
+        else:
+            result.not_performed(
+                "DESIGN-PAIR-001",
+                (
+                    "Skipped because fewer than two non-empty condition "
+                    "levels were found; there is no pair contrast."
+                ),
+                affected="paired subjects",
+            )
+
+    processed = is_processed_input(config)
+    if processed:
+        first_issue = len(result.issues)
+        ok, _ = _guard_direct(
+            result,
+            "PROCESSING-001",
+            check_processing_description,
+            config=config,
+            affected="analysis configuration",
+        )
+        if ok:
+            result.record_check(
+                "PROCESSING-001",
+                first_issue,
+                affected="analysis configuration",
+                observed="Processed input has a processing description.",
+            )
+    else:
+        result.not_performed(
+            "PROCESSING-001",
+            (
+                "Skipped because the declared input is not processed; a "
+                "processing description is not required."
+            ),
+            affected="analysis configuration",
+        )
+
+    transposed = _run_rule(
+        result,
+        "A2-015",
+        check_transposed_matrix,
+        md,
+        counts,
+        affected="count matrix",
+        observed="Count matrix is genes-by-samples.",
+        default=False,
+    )
+
+    def processed_skip_reason(label: str) -> str:
+        if config.analysis_type == "limma_processed":
+            return (
+                "Not applicable: analysis_type is limma_processed; the "
+                f"{label} check is skipped for processed input."
+            )
+        return (
+            f"Not applicable: input_data_type is {config.input_data_type}; "
+            f"the {label} check is skipped for processed input."
+        )
+
+    def run_count_profile_check(rule_id: str, check, label: str) -> None:
+        if processed:
+            result.not_performed(
+                rule_id,
+                processed_skip_reason(label),
+                affected="count matrix",
+            )
+            return
+        first_issue = len(result.issues)
+        ok, evaluated = _guard_direct(
+            result,
+            rule_id,
+            check,
+            counts,
+            config=config,
+            affected="count matrix",
+        )
+        if not ok:
+            return
+        if evaluated:
+            result.record_check(
+                rule_id,
+                first_issue,
+                affected="count matrix",
+                observed=f"{label} check completed.",
+            )
+        elif rule_id == "DATA-INT-001" and config.input_data_type != "raw_counts":
+            result.not_performed(
+                rule_id,
+                (
+                    "Not applicable: the integer check applies only to "
+                    "raw_counts; estimated_counts may be fractional."
+                ),
+                affected="count matrix",
+            )
+        elif config.input_data_type not in {"raw_counts", "estimated_counts"}:
+            result.not_performed(
+                rule_id,
+                (
+                    f"Not applicable: input_data_type is "
+                    f"{config.input_data_type}; the {label} check applies only "
+                    "to count-like input."
+                ),
+                affected="count matrix",
+            )
+        else:
+            result.not_performed(
+                rule_id,
+                (
+                    f"Could not run the {label} check because the matrix has "
+                    "no usable numeric and finite sample columns."
+                ),
+                affected="count matrix",
+            )
+
+    if transposed:
+        result.not_performed(
+            "A2-014",
+            "Skipped because TRANSPOSED_MATRIX was detected; transpose first.",
+            affected="count matrix",
+        )
+        result.not_performed(
+            "A2-016",
+            "Skipped because the count matrix is transposed.",
+            affected="sample IDs",
+        )
+        result.not_performed(
+            "A2-017",
+            "Skipped because the count matrix is transposed.",
+            affected="count matrix",
+        )
+        result.not_performed(
+            "A2-018",
+            "Skipped because the count matrix is transposed.",
+            affected="gene_id",
+        )
+        for rule_id in (
+            "DATA-INPUT-001",
+            "DATA-INT-001",
+            "DATA-GENEID-001",
+            "DATA-RAW-001",
+            "DATA-LIBSIZE-001",
+            "DATA-SIZEFACTOR-001",
+            "DATA-DIST-001",
+            "DATA-MISS-001",
+        ):
+            result.not_performed(
+                rule_id,
+                "Skipped because the count matrix is transposed.",
+                affected="count matrix",
+            )
+    else:
+        _run_rule(
+            result,
+            "A2-014",
+            check_gene_column,
+            counts,
+            affected="count matrix",
+            observed="Count matrix has a gene_id column.",
+        )
+        _run_rule(
+            result,
+            "A2-016",
+            check_id_matching,
+            md,
+            counts,
+            performed=has_sample_id and has_gene_id,
+            reason=(
+                "Skipped because sample_id or gene_id is missing."
+            ),
+            affected="sample IDs",
+            observed="Metadata and matrix sample IDs match exactly.",
+        )
+        _run_rule(
+            result,
+            "A2-017",
+            check_counts_values,
+            counts,
+            config=config,
+            performed=has_gene_id,
+            reason="Skipped because the gene_id column is missing.",
+            affected="count matrix",
+            observed="Count values are numeric and finite.",
+        )
+        if not has_gene_id:
+            for rule_id in (
+                "DATA-INPUT-001",
+                "DATA-INT-001",
+                "DATA-RAW-001",
+                "DATA-LIBSIZE-001",
+                "DATA-SIZEFACTOR-001",
+                "DATA-DIST-001",
+                "DATA-MISS-001",
+            ):
+                result.not_performed(
+                    rule_id,
+                    "Skipped because the gene_id column is missing.",
+                    affected="count matrix",
+                )
+        else:
+            if config.input_data_type == "fastq":
+                result.not_performed(
+                    "DATA-INPUT-001",
+                    (
+                        "Declared input is FASTQ; the count-matrix value comparison "
+                        "is not applicable in count-matrix v1."
+                    ),
+                    affected="count matrix",
+                )
+            else:
+                first_issue = len(result.issues)
+                ok, evaluated = _guard_direct(
+                    result,
+                    "DATA-INPUT-001",
+                    check_data_input,
+                    counts,
+                    config=config,
+                    affected="count matrix",
+                )
+                if not ok:
+                    pass
+                elif evaluated:
+                    result.record_check(
+                        "DATA-INPUT-001",
+                        first_issue,
+                        affected="count matrix",
+                        observed="Declared input type was compared with observed values.",
+                    )
+                else:
+                    result.not_performed(
+                        "DATA-INPUT-001",
+                        (
+                            "Could not compare the declared input type because the "
+                            "matrix has no usable numeric sample columns."
+                        ),
+                        affected="count matrix",
+                    )
+
+            run_count_profile_check(
+                "DATA-INT-001", check_integer_counts, "integer"
+            )
+            run_count_profile_check(
+                "DATA-RAW-001", check_raw_counts, "raw-count"
+            )
+            run_count_profile_check(
+                "DATA-LIBSIZE-001", check_library_sizes, "library-size"
+            )
+            run_count_profile_check(
+                "DATA-SIZEFACTOR-001", check_size_factors, "size-factor"
+            )
+
+            if not processed:
+                result.not_performed(
+                    "DATA-DIST-001",
+                    (
+                        "Skipped because the input is not processed; the "
+                        "per-sample MAD distribution check applies to processed input."
+                    ),
+                    affected="count matrix",
+                )
+            else:
+                first_issue = len(result.issues)
+                evaluated = check_processed_distribution(counts, result, config)
+                if evaluated:
+                    result.record_check(
+                        "DATA-DIST-001",
+                        first_issue,
+                        affected="count matrix",
+                        observed=(
+                            "Per-sample medians were compared with the median "
+                            "of sample medians."
+                        ),
+                    )
+                else:
+                    result.not_performed(
+                        "DATA-DIST-001",
+                        (
+                            "Could not run the per-sample distribution check "
+                            "because the matrix has no usable numeric and finite "
+                            "sample columns."
+                        ),
+                        affected="count matrix",
+                    )
+
+            if not processed:
+                result.not_performed(
+                    "DATA-MISS-001",
+                    (
+                        "Skipped because the input is not processed; "
+                        "missing-expression review applies to processed input."
+                    ),
+                    affected="count matrix",
+                )
+            else:
+                first_issue = len(result.issues)
+                evaluated = check_missing_expression(counts, result, config)
+                if evaluated:
+                    result.record_check(
+                        "DATA-MISS-001",
+                        first_issue,
+                        affected="count matrix",
+                        observed=(
+                            "Missing expression cells were counted for the "
+                            "processed matrix."
+                        ),
+                    )
+                else:
+                    result.not_performed(
+                        "DATA-MISS-001",
+                        (
+                            "Could not count missing expression cells because "
+                            "the matrix has no sample columns."
+                        ),
+                        affected="count matrix",
+                    )
+
+        _run_rule(
+            result,
+            "A2-018",
+            check_duplicate_genes,
+            counts,
+            performed=has_gene_id,
+            reason="Skipped because the gene_id column is missing.",
+            affected="gene_id",
+            observed="Gene IDs are unique.",
+        )
+
+        _run_rule(
+            result,
+            "DATA-GENEID-001",
+            check_gene_id_versions,
+            counts,
+            performed=has_gene_id,
+            reason="Skipped because the gene_id column is missing.",
+            affected="gene_id",
+            observed="Gene ID version suffixes were counted.",
+        )
+
+    if processed:
+        result.not_performed(
+            "DATA-TMM-001",
+            (
+                "Not applicable: TMM normalization is not run for processed "
+                "input; the values are already normalized or transformed."
+            ),
+            affected="count matrix",
+        )
+    else:
+        result.not_performed(
+            "DATA-TMM-001",
+            (
+                "Not performed in count-matrix v1: TMM is an edgeR-specific "
+                "normalization diagnostic delegated to the analysis engine."
+            ),
+            affected="count matrix",
+        )
+
+    _run_rule(
+        result,
+        "A2-019",
+        add_summary,
+        md,
+        counts,
+        layout_unrecognized=transposed or not has_gene_id,
+        affected="dataset",
+        observed="Dataset dimensions recorded.",
+    )
+    if result.errors:
+        result.check_error(
+            "A2-020",
+            "One or more checks raised an exception; see the ERROR check(s).",
+            affected="validator",
+            add_issue=False,
+        )
+    else:
+        result.record_check(
+            "A2-020",
+            len(result.issues),
+            affected="validator",
+            observed="Validator completed and produced a verdict.",
+        )
+
+    sample_columns = matrix_sample_ids(counts) if has_gene_id else []
+    if transposed or not has_gene_id:
+        dataset = {
+            "metadata_rows": len(md),
+            "metadata_fields": len(md.columns),
+            "matrix_samples": None,
+            "genes": None,
+        }
+    else:
+        dataset = {
+            "metadata_rows": len(md),
+            "metadata_fields": len(md.columns),
+            "matrix_samples": len(sample_columns),
+            "genes": len(counts),
+        }
+    audit_path, report_path = _write_outputs(
+        result,
+        out,
+        metadata_path,
+        counts_path,
+        dataset=dataset,
+        config=config,
+    )
+
+    if result.errors:
+        failing = [check for check in result.errors if check.rule_id != "A2-020"]
+        print(f"ERROR: {len(failing)} check(s) could not complete.")
+        print(f"Report: {report_path}")
+        print(f"Audit:  {audit_path}")
+        return 2
+
+    dictionary_path = write_data_dictionary(out)
+
+    if result.approved:
+        clean_path = out / "metadata_clean.tsv"
+        md.to_csv(clean_path, sep="\t", index=False)
+        print("PASS: no blocking issues.")
+        print(f"Report:     {report_path}")
+        print(f"Audit:      {audit_path}")
+        print(f"Clean file: {clean_path}")
+        print(f"Dictionary: {dictionary_path}")
+        return 0
+
+    print(f"FAIL: {len(result.blocking)} blocking issue(s).")
+    print(f"Report: {report_path}")
+    print(f"Audit:  {audit_path}")
+    print(f"Dictionary: {dictionary_path}")
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Agent 2: deterministic data and metadata audit (v0.1).",
+        epilog=config_help(),
+    )
+    parser.add_argument("--metadata", required=True, help="Path to metadata TSV.")
+    parser.add_argument(
+        "--counts", required=True, help="Path to genes-by-samples count-matrix TSV."
+    )
+    parser.add_argument("--out", default="reports/latest", help="Output directory.")
+    parser.add_argument(
+        "--config",
+        help=(
+            "YAML file with analysis_type, input_data_type, design_variables, "
+            "design_type and optional pairing_variable/processing_description."
+        ),
+    )
+    parser.add_argument(
+        "--analysis-type", choices=ANALYSIS_TYPES, help="Declared analysis type."
+    )
+    parser.add_argument(
+        "--input-data-type",
+        choices=INPUT_DATA_TYPES,
+        help="Declared input data type.",
+    )
+    parser.add_argument(
+        "--design-variable",
+        dest="design_variables",
+        action="append",
+        metavar="NAME",
+        help="Design variable column; repeat for each variable.",
+    )
+    parser.add_argument(
+        "--design-type",
+        choices=DESIGN_TYPES,
+        help="Paired or unpaired design (mandatory).",
+    )
+    parser.add_argument(
+        "--pairing-variable",
+        help="Column that identifies paired subjects; required when design_type=paired.",
+    )
+    parser.add_argument(
+        "--processing-description",
+        help="Free-text normalization/transformation for processed input.",
+    )
+    parser.add_argument(
+        "--outlier-mad",
+        type=float,
+        help="MAD threshold for the processed per-sample distribution check (default 3.0).",
+    )
+    args = parser.parse_args(argv)
+    return run(
+        Path(args.metadata),
+        Path(args.counts),
+        Path(args.out),
+        config_path=args.config,
+        analysis_type=args.analysis_type,
+        input_data_type=args.input_data_type,
+        design_variables=args.design_variables,
+        pairing_variable=args.pairing_variable,
+        design_type=args.design_type,
+        processing_description=args.processing_description,
+        outlier_mad=args.outlier_mad,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

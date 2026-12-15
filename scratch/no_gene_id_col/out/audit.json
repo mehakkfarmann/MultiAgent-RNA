@@ -1,0 +1,1156 @@
+{
+  "audit_version": "1.0",
+  "ruleset_version": "1.2.0",
+  "tool_version": "0.1.0",
+  "generated_at": "2026-12-15T04:56:04Z",
+  "verdict": "FAIL",
+  "config": {
+    "analysis_type": "deseq2",
+    "input_data_type": "raw_counts",
+    "design_variables": [
+      "condition",
+      "batch"
+    ],
+    "design_type": "paired",
+    "pairing_variable": "subject_id",
+    "processing_description": null,
+    "outlier_mad": 3.0
+  },
+  "inputs": {
+    "metadata": {
+      "path": "scratch\\no_gene_id_col\\metadata.tsv",
+      "sha256": "dcc1a85f3dc5884491f934abfe52a327ddebdb231489192b510c42c6d927c359"
+    },
+    "counts": {
+      "path": "scratch\\no_gene_id_col\\counts.tsv",
+      "sha256": "9442d35879b433449eaf8d7f0b2a22951634c900481609d13d0391f81319cfe8"
+    }
+  },
+  "environment": {
+    "python": "3.13.12",
+    "pandas": "3.1.2",
+    "pydantic": "2.12.4"
+  },
+  "dataset": {
+    "metadata_rows": 8,
+    "metadata_fields": 11,
+    "matrix_samples": null,
+    "genes": null
+  },
+  "summary": {
+    "checks_total": 39,
+    "checks_performed": 24,
+    "checks_passed": 23,
+    "issues_total": 5,
+    "blocking": 1,
+    "warnings": 0,
+    "reviews": 0,
+    "info": 4,
+    "not_performed": 15,
+    "errors": 0
+  },
+  "rules": [
+    {
+      "rule_id": "A2-001",
+      "title": "Input headers contain no duplicate columns",
+      "default_severity": "BLOCK",
+      "check": "check_raw_header_duplicates",
+      "affected": "input header",
+      "expected": "each column name appears exactly once"
+    },
+    {
+      "rule_id": "A2-002",
+      "title": "All required metadata columns are present",
+      "default_severity": "BLOCK",
+      "check": "check_required_columns",
+      "affected": "metadata schema",
+      "expected": "all required columns exist"
+    },
+    {
+      "rule_id": "A2-003",
+      "title": "Every metadata row satisfies the value contract",
+      "default_severity": "BLOCK",
+      "check": "check_rows",
+      "affected": "metadata row",
+      "expected": "each row matches the declared types and allowed values"
+    },
+    {
+      "rule_id": "A2-004",
+      "title": "Sample IDs are unique",
+      "default_severity": "BLOCK",
+      "check": "check_duplicate_sample_ids",
+      "affected": "sample_id",
+      "expected": "each sample_id appears in exactly one row"
+    },
+    {
+      "rule_id": "A2-005",
+      "title": "Design values have no leading or trailing whitespace",
+      "default_severity": "BLOCK",
+      "check": "check_whitespace",
+      "affected": "metadata fields",
+      "expected": "no leading or trailing whitespace in any value"
+    },
+    {
+      "rule_id": "A2-007",
+      "title": "Factor levels use one exact spelling",
+      "default_severity": "BLOCK",
+      "check": "check_near_duplicate_levels",
+      "affected": "metadata factor levels",
+      "expected": "one spelling per factor level, with no case or spacing variants"
+    },
+    {
+      "rule_id": "A2-008",
+      "title": "Recommended fields are present and filled",
+      "default_severity": "WARNING",
+      "check": "check_recommended",
+      "affected": "recommended metadata fields",
+      "expected": "recommended fields are filled when the information is known"
+    },
+    {
+      "rule_id": "A2-009",
+      "title": "Organism is within supported scope",
+      "default_severity": "WARNING",
+      "check": "check_organism",
+      "affected": "organism",
+      "expected": "human or mouse for the v0.1 workflow"
+    },
+    {
+      "rule_id": "A2-010",
+      "title": "Library strandedness is resolved",
+      "default_severity": "WARNING",
+      "check": "check_strandedness",
+      "affected": "strandedness",
+      "expected": "known strandedness (forward, reverse or unstranded)"
+    },
+    {
+      "rule_id": "A2-011",
+      "title": "Condition levels and group sizes support a comparison",
+      "default_severity": "BLOCK",
+      "check": "check_condition",
+      "affected": "condition",
+      "expected": "two or more levels and at least two samples per level"
+    },
+    {
+      "rule_id": "A2-012",
+      "title": "Each condition has biological replicates",
+      "default_severity": "BLOCK",
+      "check": "check_replicates",
+      "affected": "biological_replicate_id",
+      "expected": "at least two distinct biological replicates per condition"
+    },
+    {
+      "rule_id": "A2-013",
+      "title": "Batch is not confounded with condition",
+      "default_severity": "BLOCK",
+      "check": "check_batch",
+      "affected": "batch",
+      "expected": "condition remains estimable after batch adjustment"
+    },
+    {
+      "rule_id": "A2-014",
+      "title": "Count matrix has a gene_id column",
+      "default_severity": "BLOCK",
+      "check": "check_gene_column",
+      "affected": "count matrix",
+      "expected": "a gene_id column on a genes-by-samples matrix"
+    },
+    {
+      "rule_id": "A2-015",
+      "title": "Count matrix orientation is genes-by-samples",
+      "default_severity": "BLOCK",
+      "check": "check_transposed_matrix",
+      "affected": "count matrix",
+      "expected": "genes as rows and samples as columns"
+    },
+    {
+      "rule_id": "A2-016",
+      "title": "Metadata and matrix sample IDs match exactly",
+      "default_severity": "BLOCK",
+      "check": "check_id_matching",
+      "affected": "sample IDs",
+      "expected": "identical sample-ID sets in metadata and count-matrix columns"
+    },
+    {
+      "rule_id": "A2-017",
+      "title": "Count values are numeric and finite",
+      "default_severity": "BLOCK",
+      "check": "check_counts_values",
+      "affected": "count matrix",
+      "expected": "numeric, finite values in every sample column"
+    },
+    {
+      "rule_id": "A2-018",
+      "title": "Gene IDs are unique",
+      "default_severity": "BLOCK",
+      "check": "check_duplicate_genes",
+      "affected": "gene_id",
+      "expected": "one row per gene ID before differential expression"
+    },
+    {
+      "rule_id": "A2-019",
+      "title": "Dataset dimensions are recorded",
+      "default_severity": "PASS",
+      "check": "add_summary",
+      "affected": "dataset",
+      "expected": "metadata rows, matrix samples and genes are reported"
+    },
+    {
+      "rule_id": "A2-020",
+      "title": "Validator completes and produces a verdict",
+      "default_severity": "BLOCK",
+      "check": "run",
+      "affected": "validator",
+      "expected": "the audit completes without an unhandled error"
+    },
+    {
+      "rule_id": "META-INPUT-001",
+      "title": "Provenance fields are present when the input requires them",
+      "default_severity": "REVIEW",
+      "check": "check_input_provenance",
+      "affected": "provenance fields",
+      "expected": "genome, library_layout and strandedness are declared when required"
+    },
+    {
+      "rule_id": "META-NA-001",
+      "title": "Placeholder values are handled according to field role",
+      "default_severity": "BLOCK",
+      "check": "check_placeholders",
+      "affected": "metadata fields",
+      "expected": "no placeholders in critical fields, and missingness is not group-concentrated"
+    },
+    {
+      "rule_id": "META-SEX-001",
+      "title": "A subject has one consistent sex value",
+      "default_severity": "WARNING",
+      "check": "check_subject_sex_consistency",
+      "affected": "subject_id",
+      "expected": "each subject_id has the same sex value in every row"
+    },
+    {
+      "rule_id": "DATA-INPUT-001",
+      "title": "Declared input type matches observed values and analysis",
+      "default_severity": "BLOCK",
+      "check": "check_data_input",
+      "affected": "count matrix",
+      "expected": "declared input type is compatible with observed values and the analysis"
+    },
+    {
+      "rule_id": "DATA-INT-001",
+      "title": "Raw counts are integer-valued",
+      "default_severity": "BLOCK",
+      "check": "check_integer_counts",
+      "affected": "count matrix",
+      "expected": "raw_counts are integer-valued"
+    },
+    {
+      "rule_id": "DATA-GENEID-001",
+      "title": "Gene ID version suffixes are consistent",
+      "default_severity": "WARNING",
+      "check": "check_gene_id_versions",
+      "affected": "gene_id",
+      "expected": "Ensembl gene IDs are either all versioned or all unversioned"
+    },
+    {
+      "rule_id": "DATA-RAW-001",
+      "title": "Raw-count-like values are non-negative",
+      "default_severity": "BLOCK",
+      "check": "check_raw_counts",
+      "affected": "count matrix",
+      "expected": "raw_counts and estimated_counts are non-negative"
+    },
+    {
+      "rule_id": "DATA-LIBSIZE-001",
+      "title": "Library sizes are positive",
+      "default_severity": "BLOCK",
+      "check": "check_library_sizes",
+      "affected": "count matrix",
+      "expected": "every sample has a positive total library size"
+    },
+    {
+      "rule_id": "DATA-SIZEFACTOR-001",
+      "title": "Size factors are estimable",
+      "default_severity": "WARNING",
+      "check": "check_size_factors",
+      "affected": "count matrix",
+      "expected": "at least one gene has positive counts in every sample"
+    },
+    {
+      "rule_id": "DATA-TMM-001",
+      "title": "TMM normalization is applicable",
+      "default_severity": "WARNING",
+      "check": "tmm_normalization",
+      "affected": "count matrix",
+      "expected": "TMM diagnostics are run only for count-like input and are delegated to edgeR"
+    },
+    {
+      "rule_id": "DATA-DIST-001",
+      "title": "Processed per-sample distributions are consistent",
+      "default_severity": "REVIEW",
+      "check": "check_processed_distribution",
+      "affected": "count matrix",
+      "expected": "sample medians are within the configured MAD threshold"
+    },
+    {
+      "rule_id": "DATA-MISS-001",
+      "title": "Missing expression values are reviewed for processed input",
+      "default_severity": "REVIEW",
+      "check": "check_missing_expression",
+      "affected": "count matrix",
+      "expected": "missing expression values are explained or absent"
+    },
+    {
+      "rule_id": "PROCESSING-001",
+      "title": "Processed input has a documented processing description",
+      "default_severity": "BLOCK",
+      "check": "check_processing_description",
+      "affected": "analysis configuration",
+      "expected": "normalization and transformation are described for processed input"
+    },
+    {
+      "rule_id": "DESIGN-PAIR-001",
+      "title": "Paired subjects have complete condition pairs",
+      "default_severity": "BLOCK",
+      "check": "check_design_pairs",
+      "affected": "paired subjects",
+      "expected": "each subject has every contrast condition level"
+    },
+    {
+      "rule_id": "DESIGN-PAIR-002",
+      "title": "Pairing variable matches the declared design type",
+      "default_severity": "REVIEW",
+      "check": "check_pairing_declaration",
+      "affected": "analysis configuration",
+      "expected": "pairing_variable is set only when design_type is paired"
+    },
+    {
+      "rule_id": "DESIGN-REP-001",
+      "title": "Condition group has only one independent unit",
+      "default_severity": "BLOCK",
+      "check": "check_design_replicates",
+      "affected": "condition group",
+      "expected": "at least three independent units per condition group"
+    },
+    {
+      "rule_id": "DESIGN-REP-002",
+      "title": "Condition group has two independent units",
+      "default_severity": "WARNING",
+      "check": "check_design_replicates",
+      "affected": "condition group",
+      "expected": "at least three independent units per condition group"
+    },
+    {
+      "rule_id": "DESIGN-REP-003",
+      "title": "Condition group has three or more independent units",
+      "default_severity": "PASS",
+      "check": "check_design_replicates",
+      "affected": "condition group",
+      "expected": "at least three independent units per condition group"
+    },
+    {
+      "rule_id": "DESIGN-REP-004",
+      "title": "A subject appears in more than one sample row within a condition",
+      "default_severity": "WARNING",
+      "check": "check_design_subject_reuse",
+      "affected": "subject_id",
+      "expected": "each subject_id appears in at most one sample row per condition"
+    },
+    {
+      "rule_id": "A2-021",
+      "title": "FASTQ inventory and R1/R2 pairing",
+      "default_severity": "REVIEW",
+      "check": "fastq_inventory",
+      "affected": "FASTQ files",
+      "expected": "FASTQ files are available and paired-end mates are associated"
+    },
+    {
+      "rule_id": "A2-022",
+      "title": "Repository metadata cross-check",
+      "default_severity": "REVIEW",
+      "check": "repository_lookup",
+      "affected": "repository records",
+      "expected": "BioSample/SRA/GEO/ENA records are available and consistent"
+    }
+  ],
+  "issues": [
+    {
+      "rule_id": "A2-013",
+      "code": "BATCH_DESIGN",
+      "title": "Batch is not confounded with condition",
+      "severity": "PASS",
+      "legacy_severity": "info",
+      "status": "CONFIRMED",
+      "affected": "batch",
+      "observed": "Condition is crossed with batch: both conditions appear in every batch.",
+      "expected": "condition remains estimable after batch adjustment",
+      "message": "Condition is crossed with batch: both conditions appear in every batch.",
+      "suggestion": "A model such as ~ batch + condition is estimable; confirm with the rank check."
+    },
+    {
+      "rule_id": "DESIGN-REP-003",
+      "code": "DESIGN-REP-003",
+      "title": "Condition group has three or more independent units",
+      "severity": "PASS",
+      "legacy_severity": "info",
+      "status": "CONFIRMED",
+      "affected": "control",
+      "observed": "4 independent units in condition 'control'",
+      "expected": "at least 3 independent units per condition group",
+      "message": "Condition 'control' has 4 independent units based on complete pairs in 'subject_id'.",
+      "suggestion": ""
+    },
+    {
+      "rule_id": "DESIGN-REP-003",
+      "code": "DESIGN-REP-003",
+      "title": "Condition group has three or more independent units",
+      "severity": "PASS",
+      "legacy_severity": "info",
+      "status": "CONFIRMED",
+      "affected": "treated",
+      "observed": "4 independent units in condition 'treated'",
+      "expected": "at least 3 independent units per condition group",
+      "message": "Condition 'treated' has 4 independent units based on complete pairs in 'subject_id'.",
+      "suggestion": ""
+    },
+    {
+      "rule_id": "A2-014",
+      "code": "GENE_COLUMN",
+      "title": "Count matrix has a gene_id column",
+      "severity": "BLOCK",
+      "legacy_severity": "blocking",
+      "status": "CONFIRMED",
+      "affected": "count matrix",
+      "observed": "Count matrix must have a 'gene_id' column.",
+      "expected": "a gene_id column on a genes-by-samples matrix",
+      "message": "Count matrix must have a 'gene_id' column.",
+      "suggestion": "Export genes as rows with a 'gene_id' header."
+    },
+    {
+      "rule_id": "A2-019",
+      "code": "SUMMARY",
+      "title": "Dataset dimensions are recorded",
+      "severity": "PASS",
+      "legacy_severity": "info",
+      "status": "CONFIRMED",
+      "affected": "dataset",
+      "observed": "Metadata rows: 8; matrix layout unrecognized.",
+      "expected": "metadata rows, matrix samples and genes are reported",
+      "message": "Metadata rows: 8; matrix layout unrecognized.",
+      "suggestion": ""
+    }
+  ],
+  "checks": [
+    {
+      "rule_id": "A2-021",
+      "title": "FASTQ inventory and R1/R2 pairing",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "FASTQ files",
+      "observed": "No FASTQ files are supplied with the count-matrix v1 input; FASTQ inventory and R1/R2 pairing are deferred to Phase 3.",
+      "expected": "FASTQ files are available and paired-end mates are associated",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "No FASTQ files are supplied with the count-matrix v1 input; FASTQ inventory and R1/R2 pairing are deferred to Phase 3."
+    },
+    {
+      "rule_id": "A2-022",
+      "title": "Repository metadata cross-check",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "repository records",
+      "observed": "No repository accession or network lookup is configured in this deterministic v1 run.",
+      "expected": "BioSample/SRA/GEO/ENA records are available and consistent",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "No repository accession or network lookup is configured in this deterministic v1 run."
+    },
+    {
+      "rule_id": "A2-001",
+      "title": "Input headers contain no duplicate columns",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "metadata header",
+      "observed": "Metadata header has no duplicate columns.",
+      "expected": "each column name appears exactly once",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-001",
+      "title": "Input headers contain no duplicate columns",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "count matrix header",
+      "observed": "Count-matrix header has no duplicate columns.",
+      "expected": "each column name appears exactly once",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-002",
+      "title": "All required metadata columns are present",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "metadata schema",
+      "observed": "All required metadata columns are present.",
+      "expected": "all required columns exist",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "META-INPUT-001",
+      "title": "Provenance fields are present when the input requires them",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "provenance fields",
+      "observed": "Provenance fields are complete when required.",
+      "expected": "genome, library_layout and strandedness are declared when required",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-003",
+      "title": "Every metadata row satisfies the value contract",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "metadata rows",
+      "observed": "Every metadata row satisfies the value contract.",
+      "expected": "each row matches the declared types and allowed values",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-004",
+      "title": "Sample IDs are unique",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "sample_id",
+      "observed": "All sample IDs are unique.",
+      "expected": "each sample_id appears in exactly one row",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-005",
+      "title": "Design values have no leading or trailing whitespace",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "metadata fields",
+      "observed": "No leading or trailing whitespace found.",
+      "expected": "no leading or trailing whitespace in any value",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "META-NA-001",
+      "title": "Placeholder values are handled according to field role",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "metadata fields",
+      "observed": "No placeholder values found.",
+      "expected": "no placeholders in critical fields, and missingness is not group-concentrated",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "META-SEX-001",
+      "title": "A subject has one consistent sex value",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "subject_id",
+      "observed": "Sex values are consistent within each subject.",
+      "expected": "each subject_id has the same sex value in every row",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-007",
+      "title": "Factor levels use one exact spelling",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "metadata factor levels",
+      "observed": "No case or spacing variants of factor levels found.",
+      "expected": "one spelling per factor level, with no case or spacing variants",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-008",
+      "title": "Recommended fields are present and filled",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "recommended metadata fields",
+      "observed": "Recommended fields are present and filled.",
+      "expected": "recommended fields are filled when the information is known",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-009",
+      "title": "Organism is within supported scope",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "organism",
+      "observed": "Organism is within supported scope.",
+      "expected": "human or mouse for the v0.1 workflow",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-010",
+      "title": "Library strandedness is resolved",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "strandedness",
+      "observed": "Strandedness is resolved.",
+      "expected": "known strandedness (forward, reverse or unstranded)",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-011",
+      "title": "Condition levels and group sizes support a comparison",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "condition",
+      "observed": "Condition levels and group sizes are usable.",
+      "expected": "two or more levels and at least two samples per level",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-012",
+      "title": "Each condition has biological replicates",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "biological_replicate_id",
+      "observed": "Each condition has at least two biological replicates.",
+      "expected": "at least two distinct biological replicates per condition",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-013",
+      "title": "Batch is not confounded with condition",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "batch",
+      "observed": "Informational note(s): BATCH_DESIGN.",
+      "expected": "condition remains estimable after batch adjustment",
+      "suggestion": "",
+      "issue_codes": [
+        "BATCH_DESIGN"
+      ],
+      "reason": ""
+    },
+    {
+      "rule_id": "DESIGN-PAIR-002",
+      "title": "Pairing variable matches the declared design type",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "analysis configuration",
+      "observed": "Pairing declaration is consistent with design_type.",
+      "expected": "pairing_variable is set only when design_type is paired",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "DESIGN-REP-003",
+      "title": "Condition group has three or more independent units",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "condition groups",
+      "observed": "Informational note(s): DESIGN-REP-003, DESIGN-REP-003.",
+      "expected": "at least three independent units per condition group",
+      "suggestion": "",
+      "issue_codes": [
+        "DESIGN-REP-003",
+        "DESIGN-REP-003"
+      ],
+      "reason": ""
+    },
+    {
+      "rule_id": "DESIGN-REP-004",
+      "title": "A subject appears in more than one sample row within a condition",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "subject_id",
+      "observed": "Subject reuse was counted within each condition.",
+      "expected": "each subject_id appears in at most one sample row per condition",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "DESIGN-PAIR-001",
+      "title": "Paired subjects have complete condition pairs",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "subject_id",
+      "observed": "Complete pairs were counted across condition levels.",
+      "expected": "each subject has every contrast condition level",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "PROCESSING-001",
+      "title": "Processed input has a documented processing description",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "analysis configuration",
+      "observed": "Skipped because the declared input is not processed; a processing description is not required.",
+      "expected": "normalization and transformation are described for processed input",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the declared input is not processed; a processing description is not required."
+    },
+    {
+      "rule_id": "A2-015",
+      "title": "Count matrix orientation is genes-by-samples",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "count matrix",
+      "observed": "Count matrix is genes-by-samples.",
+      "expected": "genes as rows and samples as columns",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-014",
+      "title": "Count matrix has a gene_id column",
+      "outcome": "BLOCK",
+      "severity": "BLOCK",
+      "status": "CONFIRMED",
+      "affected": "count matrix",
+      "observed": "1 finding(s): GENE_COLUMN",
+      "expected": "a gene_id column on a genes-by-samples matrix",
+      "suggestion": "Export genes as rows with a 'gene_id' header.",
+      "issue_codes": [
+        "GENE_COLUMN"
+      ],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-016",
+      "title": "Metadata and matrix sample IDs match exactly",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "sample IDs",
+      "observed": "Skipped because sample_id or gene_id is missing.",
+      "expected": "identical sample-ID sets in metadata and count-matrix columns",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because sample_id or gene_id is missing."
+    },
+    {
+      "rule_id": "A2-017",
+      "title": "Count values are numeric and finite",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "numeric, finite values in every sample column",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-INPUT-001",
+      "title": "Declared input type matches observed values and analysis",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "declared input type is compatible with observed values and the analysis",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-INT-001",
+      "title": "Raw counts are integer-valued",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "raw_counts are integer-valued",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-RAW-001",
+      "title": "Raw-count-like values are non-negative",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "raw_counts and estimated_counts are non-negative",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-LIBSIZE-001",
+      "title": "Library sizes are positive",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "every sample has a positive total library size",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-SIZEFACTOR-001",
+      "title": "Size factors are estimable",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "at least one gene has positive counts in every sample",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-DIST-001",
+      "title": "Processed per-sample distributions are consistent",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "sample medians are within the configured MAD threshold",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-MISS-001",
+      "title": "Missing expression values are reviewed for processed input",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "missing expression values are explained or absent",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "A2-018",
+      "title": "Gene IDs are unique",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "gene_id",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "one row per gene ID before differential expression",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-GENEID-001",
+      "title": "Gene ID version suffixes are consistent",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "gene_id",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "Ensembl gene IDs are either all versioned or all unversioned",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-TMM-001",
+      "title": "TMM normalization is applicable",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Not performed in count-matrix v1: TMM is an edgeR-specific normalization diagnostic delegated to the analysis engine.",
+      "expected": "TMM diagnostics are run only for count-like input and are delegated to edgeR",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Not performed in count-matrix v1: TMM is an edgeR-specific normalization diagnostic delegated to the analysis engine."
+    },
+    {
+      "rule_id": "A2-019",
+      "title": "Dataset dimensions are recorded",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "dataset",
+      "observed": "Informational note(s): SUMMARY.",
+      "expected": "metadata rows, matrix samples and genes are reported",
+      "suggestion": "",
+      "issue_codes": [
+        "SUMMARY"
+      ],
+      "reason": ""
+    },
+    {
+      "rule_id": "A2-020",
+      "title": "Validator completes and produces a verdict",
+      "outcome": "PASS",
+      "severity": "PASS",
+      "status": "CONFIRMED",
+      "affected": "validator",
+      "observed": "Validator completed and produced a verdict.",
+      "expected": "the audit completes without an unhandled error",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": ""
+    }
+  ],
+  "not_performed": [
+    {
+      "rule_id": "A2-021",
+      "title": "FASTQ inventory and R1/R2 pairing",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "FASTQ files",
+      "observed": "No FASTQ files are supplied with the count-matrix v1 input; FASTQ inventory and R1/R2 pairing are deferred to Phase 3.",
+      "expected": "FASTQ files are available and paired-end mates are associated",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "No FASTQ files are supplied with the count-matrix v1 input; FASTQ inventory and R1/R2 pairing are deferred to Phase 3."
+    },
+    {
+      "rule_id": "A2-022",
+      "title": "Repository metadata cross-check",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "repository records",
+      "observed": "No repository accession or network lookup is configured in this deterministic v1 run.",
+      "expected": "BioSample/SRA/GEO/ENA records are available and consistent",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "No repository accession or network lookup is configured in this deterministic v1 run."
+    },
+    {
+      "rule_id": "PROCESSING-001",
+      "title": "Processed input has a documented processing description",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "analysis configuration",
+      "observed": "Skipped because the declared input is not processed; a processing description is not required.",
+      "expected": "normalization and transformation are described for processed input",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the declared input is not processed; a processing description is not required."
+    },
+    {
+      "rule_id": "A2-016",
+      "title": "Metadata and matrix sample IDs match exactly",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "sample IDs",
+      "observed": "Skipped because sample_id or gene_id is missing.",
+      "expected": "identical sample-ID sets in metadata and count-matrix columns",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because sample_id or gene_id is missing."
+    },
+    {
+      "rule_id": "A2-017",
+      "title": "Count values are numeric and finite",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "numeric, finite values in every sample column",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-INPUT-001",
+      "title": "Declared input type matches observed values and analysis",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "declared input type is compatible with observed values and the analysis",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-INT-001",
+      "title": "Raw counts are integer-valued",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "raw_counts are integer-valued",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-RAW-001",
+      "title": "Raw-count-like values are non-negative",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "raw_counts and estimated_counts are non-negative",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-LIBSIZE-001",
+      "title": "Library sizes are positive",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "every sample has a positive total library size",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-SIZEFACTOR-001",
+      "title": "Size factors are estimable",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "at least one gene has positive counts in every sample",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-DIST-001",
+      "title": "Processed per-sample distributions are consistent",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "sample medians are within the configured MAD threshold",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-MISS-001",
+      "title": "Missing expression values are reviewed for processed input",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "missing expression values are explained or absent",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "A2-018",
+      "title": "Gene IDs are unique",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "gene_id",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "one row per gene ID before differential expression",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-GENEID-001",
+      "title": "Gene ID version suffixes are consistent",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "gene_id",
+      "observed": "Skipped because the gene_id column is missing.",
+      "expected": "Ensembl gene IDs are either all versioned or all unversioned",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Skipped because the gene_id column is missing."
+    },
+    {
+      "rule_id": "DATA-TMM-001",
+      "title": "TMM normalization is applicable",
+      "outcome": "NOT_PERFORMED",
+      "severity": null,
+      "status": "NOT_APPLICABLE",
+      "affected": "count matrix",
+      "observed": "Not performed in count-matrix v1: TMM is an edgeR-specific normalization diagnostic delegated to the analysis engine.",
+      "expected": "TMM diagnostics are run only for count-like input and are delegated to edgeR",
+      "suggestion": "",
+      "issue_codes": [],
+      "reason": "Not performed in count-matrix v1: TMM is an edgeR-specific normalization diagnostic delegated to the analysis engine."
+    }
+  ]
+}

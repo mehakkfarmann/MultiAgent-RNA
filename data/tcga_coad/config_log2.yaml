@@ -1,0 +1,5 @@
+﻿analysis_type: deseq2
+input_data_type: log2_expression
+design_variables:
+  - condition
+design_type: unpaired

@@ -1,0 +1,7 @@
+analysis_type: deseq2
+input_data_type: raw_counts
+design_type: paired
+design_variables:
+- condition
+- batch
+pairing_variable: subject_id

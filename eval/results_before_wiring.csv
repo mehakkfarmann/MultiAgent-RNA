@@ -1,0 +1,241 @@
+dataset,fault,seed,size,expected_detectable,outcome,detected,exit_code,verdict,new_rule_codes,new_findings,expected_rule_codes,correct_code,expected_behavior_met,expected_behavior,notes
+synthetic,F1_swapped_labels,20261213,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261213,large,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261214,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261214,large,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261215,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261215,large,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261216,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261216,large,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261217,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1_swapped_labels,20261217,large,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261213,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261213,large,yes,STOPPED,yes,1,FAIL,DESIGN-PAIR-001;DESIGN-REP-001,DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261214,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261214,large,yes,STOPPED,yes,1,FAIL,DESIGN-PAIR-001;DESIGN-REP-001,DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261215,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261215,large,yes,STOPPED,yes,1,FAIL,DESIGN-PAIR-001;DESIGN-REP-001,DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261216,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261216,large,yes,STOPPED,yes,1,FAIL,DESIGN-PAIR-001;DESIGN-REP-001,DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261217,small,yes,FLAGGED,yes,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:DESIGN-PAIR-001:WARNING;DESIGN-REP-002:DESIGN-REP-002:WARNING,DESIGN-PAIR-001,yes,yes,code,
+airway,F1_swapped_labels,20261217,large,yes,STOPPED,yes,1,FAIL,DESIGN-PAIR-001;DESIGN-REP-001,DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,DESIGN-PAIR-001,yes,yes,code,
+synthetic,F1b_swap_within_subject,20261213,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+synthetic,F1b_swap_within_subject,20261214,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+synthetic,F1b_swap_within_subject,20261215,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+synthetic,F1b_swap_within_subject,20261216,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+synthetic,F1b_swap_within_subject,20261217,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+airway,F1b_swap_within_subject,20261213,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+airway,F1b_swap_within_subject,20261214,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+airway,F1b_swap_within_subject,20261215,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+airway,F1b_swap_within_subject,20261216,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+airway,F1b_swap_within_subject,20261217,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,undetectable from metadata alone
+synthetic,F2_missing_condition,20261213,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+synthetic,F2_missing_condition,20261214,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+synthetic,F2_missing_condition,20261215,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+synthetic,F2_missing_condition,20261216,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+synthetic,F2_missing_condition,20261217,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+airway,F2_missing_condition,20261213,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+airway,F2_missing_condition,20261214,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+airway,F2_missing_condition,20261215,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+airway,F2_missing_condition,20261216,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+airway,F2_missing_condition,20261217,all,yes,STOPPED,yes,1,FAIL,A2-002,A2-002:MISSING_COLUMNS:BLOCK,A2-002,yes,yes,code,
+synthetic,F3_batch_confounded,20261213,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+synthetic,F3_batch_confounded,20261214,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+synthetic,F3_batch_confounded,20261215,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+synthetic,F3_batch_confounded,20261216,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+synthetic,F3_batch_confounded,20261217,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+airway,F3_batch_confounded,20261213,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+airway,F3_batch_confounded,20261214,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+airway,F3_batch_confounded,20261215,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+airway,F3_batch_confounded,20261216,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+airway,F3_batch_confounded,20261217,all,yes,STOPPED,yes,1,FAIL,A2-013,A2-013:BATCH_CONFOUNDING:BLOCK,A2-013,yes,yes,code,
+synthetic,F4_reversed_contrast,20261213,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+synthetic,F4_reversed_contrast,20261214,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+synthetic,F4_reversed_contrast,20261215,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+synthetic,F4_reversed_contrast,20261216,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+synthetic,F4_reversed_contrast,20261217,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+airway,F4_reversed_contrast,20261213,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+airway,F4_reversed_contrast,20261214,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+airway,F4_reversed_contrast,20261215,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+airway,F4_reversed_contrast,20261216,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+airway,F4_reversed_contrast,20261217,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,"needs contrasts export and question card, not implemented"
+synthetic,F5_wrong_gene_id,20261213,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5_wrong_gene_id,20261214,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5_wrong_gene_id,20261215,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5_wrong_gene_id,20261216,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5_wrong_gene_id,20261217,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5_wrong_gene_id,20261213,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5_wrong_gene_id,20261214,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5_wrong_gene_id,20261215,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5_wrong_gene_id,20261216,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5_wrong_gene_id,20261217,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5b_mixed_gene_id_versions,20261213,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5b_mixed_gene_id_versions,20261214,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5b_mixed_gene_id_versions,20261215,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5b_mixed_gene_id_versions,20261216,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F5b_mixed_gene_id_versions,20261217,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5b_mixed_gene_id_versions,20261213,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5b_mixed_gene_id_versions,20261214,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5b_mixed_gene_id_versions,20261215,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5b_mixed_gene_id_versions,20261216,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F5b_mixed_gene_id_versions,20261217,all,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F6_uncollapsed_tech_reps,20261213,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261213,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261214,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261214,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261215,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261215,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261216,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261216,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261217,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F6_uncollapsed_tech_reps,20261217,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261213,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261213,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261214,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261214,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261215,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261215,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261216,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261216,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261217,small,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+airway,F6_uncollapsed_tech_reps,20261217,large,yes,SILENT,no,0,PASS,-,-,DESIGN-REP-004,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F7_mislabeled_sex,20261213,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261213,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261214,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261214,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261215,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261215,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261216,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261216,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261217,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7_mislabeled_sex,20261217,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261213,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261213,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261214,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261214,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261215,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261215,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261216,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261216,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261217,small,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+airway,F7_mislabeled_sex,20261217,large,yes,SILENT,no,0,PASS,-,-,-,NA,no,no_code,no new non-PASS finding versus the clean run; no expected code exists yet; SILENT
+synthetic,F7b_consistent_subject_sex_flip,20261213,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+synthetic,F7b_consistent_subject_sex_flip,20261214,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+synthetic,F7b_consistent_subject_sex_flip,20261215,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+synthetic,F7b_consistent_subject_sex_flip,20261216,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+synthetic,F7b_consistent_subject_sex_flip,20261217,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+airway,F7b_consistent_subject_sex_flip,20261213,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+airway,F7b_consistent_subject_sex_flip,20261214,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+airway,F7b_consistent_subject_sex_flip,20261215,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+airway,F7b_consistent_subject_sex_flip,20261216,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+airway,F7b_consistent_subject_sex_flip,20261217,all,no,SILENT,NA,0,PASS,-,-,-,NA,NA,not_counted,needs expression-based sex check
+synthetic,F8_normalized_as_raw,20261213,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+synthetic,F8_normalized_as_raw,20261214,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+synthetic,F8_normalized_as_raw,20261215,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+synthetic,F8_normalized_as_raw,20261216,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+synthetic,F8_normalized_as_raw,20261217,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+airway,F8_normalized_as_raw,20261213,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+airway,F8_normalized_as_raw,20261214,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+airway,F8_normalized_as_raw,20261215,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+airway,F8_normalized_as_raw,20261216,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+airway,F8_normalized_as_raw,20261217,all,yes,STOPPED,yes,1,FAIL,DATA-INT-001,DATA-INT-001:NON_INTEGER_COUNTS:BLOCK,DATA-INT-001,yes,yes,code,
+synthetic,F8b_normalized_rounded,20261213,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F8b_normalized_rounded,20261214,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F8b_normalized_rounded,20261215,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F8b_normalized_rounded,20261216,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+synthetic,F8b_normalized_rounded,20261217,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+airway,F8b_normalized_rounded,20261213,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+airway,F8b_normalized_rounded,20261214,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+airway,F8b_normalized_rounded,20261215,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+airway,F8b_normalized_rounded,20261216,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+airway,F8b_normalized_rounded,20261217,all,yes,SILENT,no,0,PASS,-,-,DATA-INT-001,no,no,code,no new non-PASS finding versus the clean run
+synthetic,R1_duplicate_sample_id,20261213,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+synthetic,R1_duplicate_sample_id,20261214,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+synthetic,R1_duplicate_sample_id,20261215,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+synthetic,R1_duplicate_sample_id,20261216,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+synthetic,R1_duplicate_sample_id,20261217,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+airway,R1_duplicate_sample_id,20261213,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+airway,R1_duplicate_sample_id,20261214,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+airway,R1_duplicate_sample_id,20261215,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+airway,R1_duplicate_sample_id,20261216,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+airway,R1_duplicate_sample_id,20261217,all,yes,STOPPED,yes,1,FAIL,A2-004,A2-004:DUPLICATE_SAMPLE_ID:BLOCK,A2-004,yes,yes,code,
+synthetic,R2_case_only_id_mismatch,20261213,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+synthetic,R2_case_only_id_mismatch,20261214,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+synthetic,R2_case_only_id_mismatch,20261215,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+synthetic,R2_case_only_id_mismatch,20261216,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+synthetic,R2_case_only_id_mismatch,20261217,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+airway,R2_case_only_id_mismatch,20261213,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+airway,R2_case_only_id_mismatch,20261214,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+airway,R2_case_only_id_mismatch,20261215,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+airway,R2_case_only_id_mismatch,20261216,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+airway,R2_case_only_id_mismatch,20261217,all,yes,STOPPED,yes,1,FAIL,A2-016,A2-016:SAMPLE_MISSING_IN_MATRIX:BLOCK;A2-016:SAMPLE_MISSING_IN_METADATA:BLOCK,A2-016,yes,yes,code,
+synthetic,R3_trailing_space_condition,20261213,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+synthetic,R3_trailing_space_condition,20261214,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+synthetic,R3_trailing_space_condition,20261215,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+synthetic,R3_trailing_space_condition,20261216,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+synthetic,R3_trailing_space_condition,20261217,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+airway,R3_trailing_space_condition,20261213,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+airway,R3_trailing_space_condition,20261214,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+airway,R3_trailing_space_condition,20261215,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+airway,R3_trailing_space_condition,20261216,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+airway,R3_trailing_space_condition,20261217,all,yes,STOPPED,yes,1,FAIL,A2-005,A2-005:WHITESPACE:BLOCK,A2-005,yes,yes,code,
+synthetic,R4_transposed_matrix,20261213,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+synthetic,R4_transposed_matrix,20261214,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+synthetic,R4_transposed_matrix,20261215,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+synthetic,R4_transposed_matrix,20261216,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+synthetic,R4_transposed_matrix,20261217,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+airway,R4_transposed_matrix,20261213,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+airway,R4_transposed_matrix,20261214,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+airway,R4_transposed_matrix,20261215,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+airway,R4_transposed_matrix,20261216,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+airway,R4_transposed_matrix,20261217,all,yes,STOPPED,yes,1,FAIL,A2-015,A2-015:TRANSPOSED_MATRIX:BLOCK,A2-015,yes,yes,code,
+synthetic,R5_negative_count,20261213,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+synthetic,R5_negative_count,20261214,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+synthetic,R5_negative_count,20261215,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+synthetic,R5_negative_count,20261216,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+synthetic,R5_negative_count,20261217,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+airway,R5_negative_count,20261213,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+airway,R5_negative_count,20261214,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+airway,R5_negative_count,20261215,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+airway,R5_negative_count,20261216,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+airway,R5_negative_count,20261217,all,yes,STOPPED,yes,1,FAIL,DATA-RAW-001,DATA-RAW-001:NEGATIVE_COUNTS:BLOCK,DATA-RAW-001,yes,yes,code,
+synthetic,R6_zero_library_sample,20261213,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+synthetic,R6_zero_library_sample,20261214,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+synthetic,R6_zero_library_sample,20261215,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+synthetic,R6_zero_library_sample,20261216,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+synthetic,R6_zero_library_sample,20261217,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+airway,R6_zero_library_sample,20261213,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+airway,R6_zero_library_sample,20261214,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+airway,R6_zero_library_sample,20261215,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+airway,R6_zero_library_sample,20261216,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+airway,R6_zero_library_sample,20261217,all,yes,STOPPED,yes,1,FAIL,DATA-LIBSIZE-001;DATA-SIZEFACTOR-001,DATA-LIBSIZE-001:LIBRARY_SIZE:BLOCK;DATA-SIZEFACTOR-001:SIZE_FACTOR_ESTIMABILITY:WARNING,DATA-LIBSIZE-001,yes,yes,code,
+synthetic,R7_single_sample_condition,20261213,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;A2-013;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;A2-013:BATCH_CONFOUNDING:WARNING;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+synthetic,R7_single_sample_condition,20261214,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;A2-013;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;A2-013:BATCH_CONFOUNDING:WARNING;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+synthetic,R7_single_sample_condition,20261215,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;A2-013;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;A2-013:BATCH_CONFOUNDING:WARNING;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+synthetic,R7_single_sample_condition,20261216,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;A2-013;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;A2-013:BATCH_CONFOUNDING:WARNING;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+synthetic,R7_single_sample_condition,20261217,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;A2-013;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;A2-013:BATCH_CONFOUNDING:WARNING;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+airway,R7_single_sample_condition,20261213,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+airway,R7_single_sample_condition,20261214,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+airway,R7_single_sample_condition,20261215,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+airway,R7_single_sample_condition,20261216,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+airway,R7_single_sample_condition,20261217,all,yes,STOPPED,yes,1,FAIL,A2-011;A2-012;DESIGN-PAIR-001;DESIGN-REP-001,A2-011:GROUP_SIZE:BLOCK;A2-012:REPLICATES:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:BLOCK;DESIGN-PAIR-001:DESIGN-PAIR-001:REVIEW;DESIGN-REP-001:DESIGN-REP-001:BLOCK,A2-012;A2-011,yes,yes,code,
+synthetic,R8_blank_batch,20261213,all,yes,STOPPED,yes,1,FAIL,META-NA-001,META-NA-001:META-NA-001:BLOCK,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=12
+synthetic,R8_blank_batch,20261214,all,yes,STOPPED,yes,1,FAIL,META-NA-001,META-NA-001:META-NA-001:BLOCK,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=12
+synthetic,R8_blank_batch,20261215,all,yes,STOPPED,yes,1,FAIL,META-NA-001,META-NA-001:META-NA-001:BLOCK,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=12
+synthetic,R8_blank_batch,20261216,all,yes,STOPPED,yes,1,FAIL,META-NA-001,META-NA-001:META-NA-001:BLOCK,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=12
+synthetic,R8_blank_batch,20261217,all,yes,STOPPED,yes,1,FAIL,META-NA-001,META-NA-001:META-NA-001:BLOCK,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=12
+airway,R8_blank_batch,20261213,all,yes,FLAGGED,yes,0,PASS,META-NA-001,META-NA-001:META-NA-001:REVIEW,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=8
+airway,R8_blank_batch,20261214,all,yes,FLAGGED,yes,0,PASS,META-NA-001,META-NA-001:META-NA-001:REVIEW,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=8
+airway,R8_blank_batch,20261215,all,yes,FLAGGED,yes,0,PASS,META-NA-001,META-NA-001:META-NA-001:REVIEW,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=8
+airway,R8_blank_batch,20261216,all,yes,FLAGGED,yes,0,PASS,META-NA-001,META-NA-001:META-NA-001:REVIEW,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=8
+airway,R8_blank_batch,20261217,all,yes,FLAGGED,yes,0,PASS,META-NA-001,META-NA-001:META-NA-001:REVIEW,A2-013,NA,no,batch_not_pass,A2-013 check outcome=PASS; metadata rows with all batch values blank=8
+synthetic,R9_blank_strandedness,20261213,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+synthetic,R9_blank_strandedness,20261214,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+synthetic,R9_blank_strandedness,20261215,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+synthetic,R9_blank_strandedness,20261216,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+synthetic,R9_blank_strandedness,20261217,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+airway,R9_blank_strandedness,20261213,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+airway,R9_blank_strandedness,20261214,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+airway,R9_blank_strandedness,20261215,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+airway,R9_blank_strandedness,20261216,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no
+airway,R9_blank_strandedness,20261217,all,yes,FLAGGED,yes,0,PASS,META-INPUT-001;META-NA-001,META-INPUT-001:META-INPUT-001:REVIEW;META-NA-001:META-NA-001:REVIEW,A2-010,NA,no,same_strandedness_severity,blank A2-010=PASS; unknown A2-010=WARNING; same=no

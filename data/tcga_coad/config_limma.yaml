@@ -1,0 +1,7 @@
+﻿analysis_type: limma_processed
+input_data_type: log2_expression
+design_type: paired
+design_variables:
+  - condition
+pairing_variable: subject_id
+processing_description: "Log-scale expression table from TCGA-COAD; exact transformation not yet confirmed"

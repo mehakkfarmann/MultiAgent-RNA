@@ -1,0 +1,11 @@
+{
+  "batch": "omitted: the source dataset has no batch field",
+  "genes": 63677,
+  "rdata_sha256": "98d05e82867ae4bed92295eb8863ab6c1aa694876f2b29b455c30a559f801cd0",
+  "samples": 8,
+  "sex_source": "GEO series summary GSE52778: four white male donors",
+  "source": "Bioconductor airway 1.34.0 (GSE52778 / SRP033351)",
+  "strandedness": "unknown: the source does not state library strandedness",
+  "tarball_sha256": "e317068add8ee4e27089712e4c131dbee21452622781700fb08ce2a946e189bd",
+  "url": "https://bioconductor.org/packages/release/data/experiment/src/contrib/airway_1.34.0.tar.gz"
+}

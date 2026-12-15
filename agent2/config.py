@@ -1,0 +1,296 @@
+"""Mandatory analysis configuration for Agent 2.
+
+The validator never guesses what analysis is being prepared. The caller must
+declare the analysis type, the input data type, and the design variables.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable
+
+import yaml
+
+ANALYSIS_TYPES = ("deseq2", "edger", "limma_voom", "limma_processed")
+DESIGN_TYPES = ("unpaired", "paired")
+INPUT_DATA_TYPES = (
+    "raw_counts",
+    "estimated_counts",
+    "cpm",
+    "fpkm",
+    "tpm",
+    "log2_expression",
+    "vst_rlog",
+    "fastq",
+)
+
+REQUIRED_CONFIG_KEYS = (
+    "analysis_type",
+    "input_data_type",
+    "design_variables",
+    "design_type",
+)
+
+
+class ConfigError(ValueError):
+    """Raised when the mandatory audit configuration is missing or invalid."""
+
+
+@dataclass(frozen=True)
+class AuditConfig:
+    analysis_type: str
+    input_data_type: str
+    design_variables: tuple[str, ...]
+    pairing_variable: str | None = None
+    processing_description: str | None = None
+    outlier_mad: float = 3.0
+    # Keyword-only so older positional calls cannot silently set the wrong field.
+    design_type: str = field(kw_only=True)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "analysis_type": self.analysis_type,
+            "input_data_type": self.input_data_type,
+            "design_variables": list(self.design_variables),
+            "design_type": self.design_type,
+            "pairing_variable": self.pairing_variable,
+            "processing_description": self.processing_description,
+            "outlier_mad": self.outlier_mad,
+        }
+
+
+def _config_error(message: str) -> ConfigError:
+    return ConfigError(message)
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise _config_error(f"Cannot read config file '{path}': {exc}") from exc
+    except yaml.YAMLError as exc:
+        raise _config_error(f"Invalid YAML in config file '{path}': {exc}") from exc
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _config_error(
+            f"Config file '{path}' must contain a mapping with the keys "
+            f"{', '.join(REQUIRED_CONFIG_KEYS)}."
+        )
+    return raw
+
+
+def _normalize_design_variables(values: Iterable[str] | None) -> tuple[str, ...]:
+    if values is None:
+        return ()
+    if isinstance(values, str):
+        raise _config_error(
+            "design_variables must be a list of column names, not a single string."
+        )
+    result: list[str] = []
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            raise _config_error(
+                "design_variables must contain non-empty column names."
+            )
+        result.append(value.strip())
+    return tuple(result)
+
+
+def validate_config(config: AuditConfig) -> AuditConfig:
+    """Validate an already constructed config object."""
+    if not isinstance(config, AuditConfig):
+        raise _config_error("A valid AuditConfig object is required.")
+    if not isinstance(config.analysis_type, str) or (
+        config.analysis_type not in ANALYSIS_TYPES
+    ):
+        raise _config_error(
+            f"analysis_type must be one of {', '.join(ANALYSIS_TYPES)}; "
+            f"got '{config.analysis_type}'."
+        )
+    if not isinstance(config.input_data_type, str) or (
+        config.input_data_type not in INPUT_DATA_TYPES
+    ):
+        raise _config_error(
+            f"input_data_type must be one of {', '.join(INPUT_DATA_TYPES)}; "
+            f"got '{config.input_data_type}'."
+        )
+    if not isinstance(config.design_type, str) or (
+        config.design_type not in DESIGN_TYPES
+    ):
+        raise _config_error(
+            f"design_type must be one of {', '.join(DESIGN_TYPES)}; "
+            f"got '{config.design_type}'."
+        )
+    if config.design_type == "paired" and not config.pairing_variable:
+        raise _config_error(
+            "design_type is 'paired', but pairing_variable is missing. "
+            "Provide the subject column with --pairing-variable or in the YAML config."
+        )
+    if not config.design_variables:
+        raise _config_error(
+            "design_variables is mandatory and must contain at least one column."
+        )
+    if any(
+        not isinstance(v, str) or not v.strip() for v in config.design_variables
+    ):
+        raise _config_error(
+            "design_variables must contain non-empty column names."
+        )
+    if config.pairing_variable is not None and (
+        not isinstance(config.pairing_variable, str)
+        or not config.pairing_variable.strip()
+    ):
+        raise _config_error("pairing_variable must be non-empty when supplied.")
+    if config.processing_description is not None and not isinstance(
+        config.processing_description, str
+    ):
+        raise _config_error(
+            "processing_description must be free text when supplied."
+        )
+    if isinstance(config.outlier_mad, bool) or not isinstance(
+        config.outlier_mad, (int, float)
+    ):
+        raise _config_error("outlier_mad must be a positive number.")
+    if config.outlier_mad <= 0:
+        raise _config_error("outlier_mad must be greater than zero.")
+    return config
+
+
+def resolve_config(
+    *,
+    config_path: Path | None = None,
+    analysis_type: str | None = None,
+    input_data_type: str | None = None,
+    design_variables: Iterable[str] | None = None,
+    pairing_variable: str | None = None,
+    design_type: str | None = None,
+    processing_description: str | None = None,
+    outlier_mad: float | None = None,
+) -> AuditConfig:
+    """Merge a YAML file with CLI overrides and validate the result.
+
+    CLI values win over file values. A missing mandatory value is an error; no
+    default is applied except for the documented ``outlier_mad`` default.
+    """
+    file_values: dict[str, Any] = {}
+    if config_path is not None:
+        file_values = _read_yaml(Path(config_path))
+
+    chosen_analysis = (
+        analysis_type
+        if analysis_type is not None
+        else file_values.get("analysis_type")
+    )
+    chosen_input = (
+        input_data_type
+        if input_data_type is not None
+        else file_values.get("input_data_type")
+    )
+    chosen_design = (
+        design_variables
+        if design_variables is not None
+        else file_values.get("design_variables")
+    )
+    chosen_pairing = (
+        pairing_variable
+        if pairing_variable is not None
+        else file_values.get("pairing_variable")
+    )
+    chosen_design_type = (
+        design_type
+        if design_type is not None
+        else file_values.get("design_type")
+    )
+    chosen_description = (
+        processing_description
+        if processing_description is not None
+        else file_values.get("processing_description")
+    )
+    chosen_outlier_mad = (
+        outlier_mad
+        if outlier_mad is not None
+        else file_values.get("outlier_mad", 3.0)
+    )
+
+    missing = [
+        key
+        for key, value in (
+            ("analysis_type", chosen_analysis),
+            ("input_data_type", chosen_input),
+            ("design_variables", chosen_design),
+            ("design_type", chosen_design_type),
+        )
+        if value is None or (key == "design_variables" and not value)
+    ]
+    if missing:
+        raise _config_error(
+            "Missing mandatory configuration: "
+            + ", ".join(missing)
+            + ". Provide "
+            + ", ".join(
+                {
+                    "analysis_type": "--analysis-type",
+                    "input_data_type": "--input-data-type",
+                    "design_variables": "--design-variable",
+                    "design_type": "--design-type",
+                }[key]
+                for key in missing
+            )
+            + " or a YAML file with these keys."
+        )
+
+    if not isinstance(chosen_analysis, str) or not chosen_analysis.strip():
+        raise _config_error("analysis_type must be a non-empty string.")
+    if not isinstance(chosen_input, str) or not chosen_input.strip():
+        raise _config_error("input_data_type must be a non-empty string.")
+    if not isinstance(chosen_design_type, str) or not chosen_design_type.strip():
+        raise _config_error("design_type must be a non-empty string.")
+
+    normalized_design = _normalize_design_variables(chosen_design)
+    if chosen_pairing is not None and not isinstance(chosen_pairing, str):
+        raise _config_error(
+            "pairing_variable must be a string column name when supplied."
+        )
+    chosen_pairing = (
+        chosen_pairing.strip()
+        if chosen_pairing is not None and chosen_pairing.strip()
+        else None
+    )
+    if chosen_description is not None and not isinstance(
+        chosen_description, str
+    ):
+        raise _config_error(
+            "processing_description must be free text when supplied."
+        )
+    chosen_description = (
+        chosen_description.strip()
+        if isinstance(chosen_description, str) and chosen_description.strip()
+        else None
+    )
+
+    return validate_config(
+        AuditConfig(
+            analysis_type=chosen_analysis.strip(),
+            input_data_type=chosen_input.strip(),
+            design_variables=normalized_design,
+            pairing_variable=chosen_pairing,
+            processing_description=chosen_description,
+            outlier_mad=chosen_outlier_mad,
+            design_type=chosen_design_type.strip(),
+        )
+    )
+
+
+def config_help() -> str:
+    return (
+        "Mandatory config: --analysis-type {"
+        + "|".join(ANALYSIS_TYPES)
+        + "}, --input-data-type {"
+        + "|".join(INPUT_DATA_TYPES)
+        + "}, --design-variable NAME (repeatable), --design-type {"
+        + "|".join(DESIGN_TYPES)
+        + "}, or --config audit.yaml. Optional: --pairing-variable NAME, "
+        "--processing-description TEXT, --outlier-mad NUMBER (default 3.0)."
+    )

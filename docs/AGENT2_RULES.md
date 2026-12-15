@@ -1,0 +1,472 @@
+# Agent 2 — Rules Review Against the Bioinformatician Spec
+
+- **Date:** 2026-12-12
+- **Source:** "RNA-seq Metadata Validator Agent — Agent Definition and Operating Instructions" (user-provided).
+- **Current implementation:** v0.1 deterministic core, count-matrix entry point, mandatory analysis config, paired-design and processed-expression profiles (Step 3A), 172 tests passing.
+
+This document keeps the spec's do's and don'ts, checks the current validator against
+them, and lists what should be added next.
+
+---
+
+## 1. Do's (must keep in the validator)
+
+1. **Evidence first.** Every finding must be traceable to a rule, an observed value,
+   and a source or check.
+2. **Classify findings.** Confirmed issue / potential issue / missing information /
+   unverified / no issue detected.
+3. **Preserve the original.** Never overwrite a value silently. Any proposed
+   correction needs original -> proposed -> reason -> user confirmation.
+4. **Stage-specific blocking.** Missing condition labels can block differential
+   expression but must not block raw FASTQ QC. Report readiness per stage.
+5. **Distinguish the data hierarchy.** Biological sample is not extracted RNA, a
+   library, a sequencing run, or a FASTQ file.
+6. **Context-dependent requirements.** Required fields depend on study type
+   (paired, time-course, dose-response, cell line, ...) and intended analysis.
+7. **Use the evidence hierarchy.** Primary study evidence > repositories
+   (BioSample/SRA/GEO/ENA) > community standards (MINSEQE, nf-core) >
+   literature and tool documentation.
+8. **Use uncertainty labels.** UNKNOWN, MISSING, AMBIGUOUS, CONFLICTING,
+   UNVERIFIED and NOT APPLICABLE are different states.
+9. **Ask only necessary questions.** Explain what is missing, why it matters,
+   which stage is blocked, and what exact value is needed.
+10. **Continue independent checks.** A blocked stage must not stop unrelated
+    checks that remain valid.
+11. **Record provenance.** Validation date, rule-set version, workflow version,
+    input hashes, and checks not performed.
+12. **Keep the verdict deterministic.** The LLM may only ask and explain; it
+    never decides pass/fail.
+
+## 2. Don'ts (must never)
+
+1. Never infer or invent organism, strain, genotype, tissue, disease, treatment,
+   sex, age, replicate identity, donor relationships, platform, library method,
+   strandedness, file identity, reference version, design, or contrasts.
+2. Never treat UNKNOWN as control or healthy.
+3. Never replace missing values with zero or arbitrary values.
+4. Never automatically remove samples because they look unusual.
+5. Never claim that metadata alone proves sample identity or RNA quality.
+6. Never guarantee statistical power or biological validity from sample count.
+7. Never auto-correct scientific metadata without preserving the original value
+   and documenting the change.
+8. Never perform differential expression unless explicitly requested with the
+   required data and analysis specifications.
+9. Never present a suspected problem as a confirmed error.
+10. Never claim a check was performed when files, records, or tools were
+    unavailable.
+11. Never treat a repository record or a pipeline example as proof that every
+    study must contain the same fields.
+12. Never silently choose one value when two authoritative sources disagree;
+    report the conflict.
+
+## 3. Compliance matrix
+
+Status: DONE = covered; PARTIAL = some work exists; MISSING = not implemented;
+DEFERRED = intentionally out of the current v1 scope.
+
+| Spec area | Current state | Status |
+|---|---|---|
+| Role and scope | Gatekeeper before analysis; no DE performed | DONE |
+| No hallucination | Never invents values; placeholders/blank required fields block | DONE (policy) |
+| Uncertainty labels | Rule-level status labels and PASS/REVIEW/BLOCK severity | DONE |
+| Structural validation | Headers, required columns, pydantic row types, duplicates, whitespace, placeholders | DONE |
+| Units and dates | No unit or date validation | MISSING |
+| Biological metadata | Organism allowlist only; no tissue, disease, genotype, treatment validation | PARTIAL |
+| Experimental design | Condition levels, group sizes, batch confounding, complete-pair and independent-unit counts per condition | DONE |
+| Design rank and formula | Not implemented | MISSING |
+| Pairing and repeated measures | Mandatory `design_type`; complete-pair counting, incomplete-subject REVIEW, unpaired-with-pairing REVIEW; no automatic removal or conversion | DONE |
+| Technical vs pseudo-replicates | Independent-unit count is separate from biological_replicate_id; no collapse plan | PARTIAL |
+| Sample-to-file association | Metadata IDs vs matrix columns; transposed matrix detection | PARTIAL |
+| FASTQ/R1-R2/SE-PE checks | Count-matrix input only; missing FASTQ provenance fields block | DEFERRED |
+| Sample/library/run/file hierarchy | Only sample, subject, biological replicate and batch | MISSING |
+| Evidence hierarchy and repository checks | No external lookup | MISSING |
+| Verification procedures | File readability, structural checks, design basics, declared-input comparison | PARTIAL |
+| Output format (10 sections) | Report, clean metadata, data dictionary; no readiness/clarification sections | PARTIAL |
+| Severity vocabulary | Canonical BLOCK / WARNING / REVIEW / PASS plus legacy display groups | DONE |
+| Stop conditions | Conditional provenance and input-type blocks; not yet per analysis stage | PARTIAL |
+| Traceability | Rule IDs, statuses, input hashes, rule-set version, PASS and NOT_PERFORMED records | DONE |
+| Context-dependent requirements | Mandatory analysis config; provenance fields depend on input type | DONE |
+| Testing and evaluation | 172 tests pass, including exact-rule-set tests for Steps 2, 2.1 and 3A; golden datasets not yet used | PARTIAL |
+| Project State / event log | Not integrated | MISSING |
+
+## 4. Recheck findings
+
+### Solid
+
+- Deterministic verdict; no LLM in validation.
+- No invention of values; missing required values and placeholders block.
+- Strong structural and ID-consistency checks, including transposed-matrix
+  detection and aggregated ID mismatches.
+- Design checks: condition levels, group sizes, batch confounding, complete
+  pairs, incomplete-subject review and independent-unit counts.
+- Count sanity: numeric/finite values, integer raw counts, non-negative
+  count-like values, positive library sizes and size-factor estimability.
+- Processed input: documented processing, per-sample median MAD review,
+  missing-expression review, and explicit `NOT_APPLICABLE` records for checks
+  that do not apply.
+- Reproducible report plus clean metadata only on approval.
+- Mutation tests cover 14+ injected faults and robustness cases.
+
+### Gaps and risks
+
+1. **Conditional provenance is fixed; other fields are still global.** `genome`,
+   `library_layout` and `strandedness` now block only for FASTQ input and are
+   REVIEW for count-matrix input. `sample_id`, `condition`, `organism` and
+   `biological_replicate_id` remain unconditional requirements.
+2. **No full stage-specific readiness or stop conditions.** The provenance rule
+   is conditional, but the report still has one global verdict rather than
+   separate raw-QC, alignment, exploratory and DE readiness.
+3. **Report does not follow the full 10-section format.** Configuration, dataset
+   overview, validation summary, issue register and provenance exist; analysis
+   readiness and researcher clarifications do not.
+4. **Uncertainty vocabulary is recorded per issue** (`CONFIRMED`, `POTENTIAL`,
+   `MISSING`, `UNKNOWN`, `AMBIGUOUS`, `CONFLICTING`, `UNVERIFIED`,
+   `NOT_APPLICABLE`). Stage-specific interpretation is still missing.
+5. **Check registry is complete for the current checks.** PASS and
+   NOT_PERFORMED results are recorded in `audit.json`.
+6. **Biological and hierarchy validation is still thin.** No library/run/file
+   fields and no biological plausibility checks. Pairing completeness is now
+   validated, but repeated measures beyond two-level pairing are not modeled.
+7. **FASTQ and repository checks are deferred** (by design for v1) and are
+   explicitly marked `NOT_PERFORMED`.
+8. **Provenance and audit trail now exist.** Input hashes, rule-set/tool
+   versions, date, environment, issues, checks and configuration are recorded.
+9. **Severity mapping is retained.** Canonical BLOCK/WARNING/REVIEW/PASS and the
+   original blocking/warning/info display groups coexist.
+
+## 5. What can be added (prioritized)
+
+### P0 — Reporting and traceability
+
+Done in Steps 1-2:
+
+- Rule registry with rule IDs, PASS counts and NOT_PERFORMED records.
+- Uncertainty labels per issue.
+- Provenance: date, tool and rule-set version, SHA-256 of inputs, checks not
+  performed, resolved analysis configuration.
+- Existing report headings preserved.
+
+Still to do:
+
+- Full 10-section report skeleton: structural, biological, sample/file, design,
+  issue register, readiness, clarifications.
+- Stage-specific readiness: raw QC / alignment / exploratory / DE.
+- Researcher clarification questions derived from blocking issues.
+
+### P1 — Deterministic scientific checks (5-7 sessions)
+
+- Context profiles: conditional required fields by study type and intended analysis.
+- Data types, units and dates (age, dose, time point, RIN, treatment duration).
+- ~~Subject/donor pairing completeness~~ (done in Step 3A); repeated-measure
+  structure beyond complete two-level pairs remains open.
+- Technical vs biological vs pseudo-replicates, with a collapse plan.
+- Design-matrix rank, proposed formula, empty factor combinations and interactions.
+- Gene-ID version suffix, species/gene-ID match, reference genome/annotation consistency.
+- Sex-gene check, PCA/correlation outliers, library-size sanity (count-matrix based).
+- Controlled vocabularies for sex, organism, library layout and strandedness.
+
+### P2 — Integrations (later phases)
+
+- FASTQ/file association checks: existence, R1/R2 pairing, SE/PE consistency,
+  checksums, read counts (Phase 3).
+- Repository cross-checks (BioSample/SRA/GEO/ENA) with source and access date.
+- Ontology checks for tissue, disease and cell type.
+- JSON Schema export and MINSEQE profiles.
+- Audit log / Project State integration.
+- LLM clarification layer (last).
+
+## 6. Recommended next step
+
+Steps 1-2.1 delivered the audit artifact, rule registry, mandatory analysis
+configuration, conditional provenance, role-based placeholder handling,
+declared-input comparison and independent-unit checks. Step 3A adds mandatory
+design type, complete-pair validation, processed-input profiling and explicit
+not-applicable records. The next increment should finish the remaining P0
+reporting work (stage-specific readiness and researcher clarification
+questions), then move to P1 design-matrix rank/formula and content sanity. Keep
+FASTQ, ontology, repository and LLM work for later phases.
+
+## 7. Step 1 implementation note (2026-12-12)
+
+The reporting and traceability scaffold is now in place, with no check logic
+changed:
+
+- `agent2/rules.py` holds the stable `RULES` registry (rule ID, title, default
+  severity, expected condition).
+- Every issue carries `rule_id`, canonical severity (`BLOCK` / `WARNING` /
+  `REVIEW` / `PASS`), status label, affected, observed, expected and suggestion.
+  The original group (`blocking` / `warning` / `info`) is retained for report
+  compatibility.
+- Every executed check records a result, including `PASS`; checks that cannot
+  run are recorded as `NOT_PERFORMED`.
+- `audit.json` is the source of truth and contains input SHA-256 hashes,
+  rule-set/tool versions, date, Python/pandas/pydantic versions, issues, check
+  results and not-performed checks. `audit_report.md` is rendered from it.
+- Existing issue codes, display severities and exit codes are unchanged.
+- Tests: 28 passing (25 existing + 3 audit-artifact contract tests).
+
+## 8. Step 2 implementation note (2026-12-12)
+
+Step 2 adds a mandatory analysis configuration and four rule families. No
+existing detection logic was deleted except where a new rule explicitly replaces
+it (see "Retired findings" below).
+
+### 8.1 Mandatory configuration
+
+The validator never guesses the analysis. All three values are required:
+
+| Key | Allowed values |
+|---|---|
+| `analysis_type` | `deseq2`, `edger`, `limma_voom`, `limma_processed` |
+| `input_data_type` | `raw_counts`, `estimated_counts`, `cpm`, `fpkm`, `tpm`, `log2_expression`, `vst_rlog`, `fastq` |
+| `design_variables` | non-empty list of metadata column names |
+| `pairing_variable` | optional metadata column name |
+
+They can be supplied as CLI options (`--analysis-type`, `--input-data-type`,
+`--design-variable NAME` repeated, `--pairing-variable NAME`) or in YAML via
+`--config`. A missing mandatory value exits `2` with a clear error. There are no
+defaults. The resolved configuration is written to `audit.json` under `config`
+and shown in `audit_report.md`. Step 3A adds the mandatory keyword-only
+`design_type`; see section 10.
+
+### 8.2 New rules
+
+| Rule | Behavior |
+|---|---|
+| `META-INPUT-001` | `genome`, `library_layout`, `strandedness`: BLOCK when `input_data_type=fastq` and missing; REVIEW provenance issue otherwise. |
+| `META-NA-001` | Blank or placeholder values (`NA`, `n/a`, `none`, `null`, `nan`, `missing`): BLOCK in `sample_id`, `design_variables` and `pairing_variable`; REVIEW in every other column. A second REVIEW is emitted when missing values concentrate in one condition group. |
+| `DATA-INPUT-001` | Compares the declared input type with observed values and the analysis: non-integer `raw_counts` = BLOCK/CONFLICTING; processed types with DESeq2/edgeR/limma-voom = BLOCK; processed types with `limma_processed` = REVIEW; `estimated_counts` with DESeq2 = REVIEW; integer `raw_counts` gets a REVIEW note because integers do not prove raw counts. |
+| `DESIGN-REP-001` | One independent unit in a condition group = BLOCK. |
+| `DESIGN-REP-002` | Two independent units = WARNING. |
+| `DESIGN-REP-003` | Three or more independent units = PASS. |
+
+Independent units are distinct `pairing_variable` values when pairing is
+declared, otherwise distinct `biological_replicate_id` values. Technical
+replicates do not increase the independent-unit count.
+
+### 8.3 Retired findings
+
+These codes are no longer emitted; their checks were replaced by the new rules:
+
+- `PLACEHOLDER_VALUE` (formerly rule `A2-006`) -> `META-NA-001`.
+- `NON_INTEGER_COUNTS` (formerly part of `A2-017`) -> `DATA-INPUT-001` for a
+  declared `raw_counts` conflict. `A2-017` still reports `NON_NUMERIC_COUNTS`,
+  `NEGATIVE_COUNTS` (count-like input only) and `MATRIX_EMPTY`.
+
+`A2-006` is removed from the rule registry. The ruleset version is now `1.1.0`.
+
+### 8.4 Existing tests whose expectations changed
+
+Every change below is deliberate; no assertion was weakened silently.
+
+| Test / case | Change | Why |
+|---|---|---|
+| `test_agent2.py::test_clean_example_is_approved` | Passes `AuditConfig`. | Configuration is mandatory. The verdict is `PASS` after the Step 2.1 rename. |
+| `test_agent2.py::test_bad_example_is_blocked` | `INVALID_ROW` removed; `DATA-INPUT-001` added. | Blank `strandedness` is now REVIEW provenance for count input, not a row-schema block. Decimal counts now conflict with declared `raw_counts` under `DATA-INPUT-001`. |
+| `test_mutations.py::m_drop_required_col` | Drops `condition`, not `genome`. Still expects `MISSING_COLUMNS`. | `genome` is conditional provenance now; `condition` remains an unconditional required column. This preserves the test's purpose. |
+| `test_mutations.py::blank_condition` | Allowed side-effect blocking set adds `META-NA-001`. | A blank condition is both a schema failure (`INVALID_ROW`) and missing information in a declared design variable (`META-NA-001`). |
+| `test_mutations.py::decimal_count` | Expected `NON_INTEGER_COUNTS` -> `DATA-INPUT-001`. | The declared-vs-observed conflict is now owned by `DATA-INPUT-001`. |
+| `test_mutations.py::group_size_one` | Allowed side-effect blocking set adds `DESIGN-REP-001`. | The single-sample treated group is also a single independent unit. |
+| `test_mutations.py::na_placeholder_batch` | Expected `PLACEHOLDER_VALUE` -> `META-NA-001`. | Placeholder severity is now field-role based; `batch` is declared as a design variable in the test config, so the finding blocks. |
+| `test_mutations.py::test_empty_metadata_does_not_crash` | Passes `AuditConfig`. | Keeps the test focused on the empty metadata file instead of failing earlier for missing configuration. |
+| `test_mutations.py::codes_by_severity` helper | Regex captures hyphenated codes. | `META-*`, `DATA-*` and `DESIGN-*` codes must be compared exactly. This strengthens the parser. |
+| `test_audit_artifact.py` clean/blocked/error tests | Pass `AuditConfig`; ruleset expected `1.1.0`; blocked run expects `DATA-INPUT-001`. | Mandatory config, new ruleset version and the retired `NON_INTEGER_COUNTS` code. |
+| `test_audit_artifact.py::test_clean_run_writes_canonical_audit_json` | Adds assertions on `audit["config"]`. | The resolved configuration must be traceable in the canonical artifact. |
+| Other tests calling `run(...)` | Pass `AuditConfig`. | No behavior change; configuration is now an explicit input. |
+
+New tests in `tests/test_step2_rules.py` assert the exact issue rule-ID set for
+each new rule. `tests/test_config.py` covers missing configuration, YAML config,
+CLI-style options and invalid values.
+
+### 8.5 Current verification
+
+- `python -m pytest -q` -> 52 passed.
+- Clean example with the example YAML -> exit `0`, verdict `PASS`.
+- Bad example with the same YAML -> exit `1`, five blocking findings:
+  duplicate sample ID, batch confounding, two sample-ID mismatches and
+  `DATA-INPUT-001`.
+- Missing configuration -> exit `2`, `CHECK_ERROR`, clear message.
+
+## 9. Step 2.1 regression fixes (2026-12-12)
+
+Small reporting and deduplication fixes only. No new checks were added and no
+check thresholds or scientific rules changed.
+
+### 9.1 Changes
+
+1. `audit_report.md` now groups issues by canonical severity:
+   `## Blocking`, `## Warnings`, `## Review`, `## Info`. REVIEW findings
+   (`META-NA-001` outside design columns, `DATA-INPUT-001` UNVERIFIED, etc.)
+   render under `## Review`, not `## Info`.
+2. `RECOMMENDED_EMPTY` is suppressed for any column already reported by
+   `META-NA-001`. `RECOMMENDED_MISSING` is unchanged because a missing column
+   cannot be reported by the per-column placeholder check.
+3. Verdict words are now `PASS` / `FAIL` in CLI output, `audit_report.md` and
+   `audit.json`. Exit codes remain `0` / `1` / `2`; `ERROR` still means the
+   validator itself could not complete.
+4. When `TRANSPOSED_MATRIX` or `GENE_COLUMN` fires, the `SUMMARY` issue says
+   `matrix layout unrecognized` and does not report matrix rows as genes. The
+   Dataset Overview shows `Matrix samples: unknown` and `Genes: unknown`.
+5. The summary counts are canonical: `blocking` (BLOCK), `warnings` (WARNING),
+   `reviews` (REVIEW), `info` (PASS informational findings), `checks_passed`,
+   `not_performed` and `errors` (check outcomes).
+6. The Markdown test helper `codes_by_severity` now parses `## Review` in
+   addition to `## Blocking`, `## Warnings` and `## Info`.
+
+### 9.2 Transposed-matrix contract
+
+`A2-014`, `A2-016`, `A2-017`, `A2-018` and `DATA-INPUT-001` are recorded as
+`NOT_PERFORMED` when `TRANSPOSED_MATRIX` is detected. They never get a `PASS`
+record for that run. The only blocking issue is `TRANSPOSED_MATRIX` (rule
+`A2-015`). Regression tests assert the exact blocking code set and the exact
+per-rule check outcomes.
+
+### 9.3 Existing tests whose expectations changed
+
+| Test / case | Change | Why |
+|---|---|---|
+| `test_agent2.py::test_clean_example_is_approved` | Report assertion changed from `APPROVED` to the exact line `- Verdict: **PASS**`. | Verdict word rename; the new assertion is narrower than a substring search. |
+| `test_audit_artifact.py::test_clean_run_writes_canonical_audit_json` | `audit["verdict"]` changed from `APPROVED` to `PASS`; added `summary["info"] == 4` and `summary["reviews"] == 1`. | Verdict rename and canonical Review/Info counts. |
+| `test_audit_artifact.py::test_blocked_run_keeps_exit_code_and_issue_codes` | `audit["verdict"]` changed from `NEEDS FIX` to `FAIL`. | Verdict rename; exit code remains `1`. |
+| `test_mutations.py::codes_by_severity` | Adds the `review` key and `## Review` heading. | The report now has a Review section; exact set comparisons must include it. |
+| `test_mutations.py::test_transposed_matrix_is_one_blocking_issue` | Extended with exact check-outcome and summary assertions. | Requirement 5; the existing blocking-set assertion is preserved, not weakened. |
+| `test_step2_rules.py::test_meta_na_001_blocks_blank_pairing_variable` | Expected rule set no longer includes `A2-008`. | `RECOMMENDED_EMPTY` is deliberately suppressed because `META-NA-001` already reports `subject_id`. |
+
+New tests in `tests/test_step21_regressions.py` cover the Review heading and
+ordering, the `RECOMMENDED_EMPTY` suppression, CLI/audit/report verdict words,
+and the transposed/missing-`gene_id` summary and NOT_PERFORMED contract.
+
+### 9.4 Current verification
+
+- `python -m pytest -q` -> 52 passed at the end of Step 2.1.
+- pydeseq2 run (`data/pydeseq2`, `data/pydeseq2/config.yaml`):
+  blocking `0`, warning `0`, review `4`, info `4`, passed checks `22`,
+  not performed `2`; verdict `PASS`.
+- Transposed matrix: `FAIL`, one blocking issue `TRANSPOSED_MATRIX`, and the
+  five layout-dependent checks are `NOT_PERFORMED`.
+
+## 10. Step 3A — design type and processed data (2026-12-12)
+
+Step 3A adds two independent capabilities: mandatory paired/unpaired design
+validation and a processed-expression input profile. The ruleset version is
+`1.2.0`; the tool version remains `0.1.0`.
+
+### 10.1 Mandatory design type
+
+| Key | Required | Behavior |
+|---|---|---|
+| `design_type` | yes | `unpaired` or `paired`; keyword-only `AuditConfig` field, CLI `--design-type`, YAML key. |
+| `pairing_variable` | when paired | Subject/donor column. Paired without it exits `2` with a clear message. |
+| `processing_description` | when processed | Free text. Absent = BLOCK; present = REVIEW. |
+| `outlier_mad` | no | Positive number; proposed default `3.0`, shown in the report. |
+
+`design_type` is keyword-only so an older positional `AuditConfig(...)` call
+cannot silently place a value in the wrong field. Unpaired with a
+`pairing_variable` is not an error: it produces one REVIEW (`DESIGN-PAIR-002`)
+and leaves the design unchanged.
+
+### 10.2 New and changed rules
+
+| Rule | Outcome | Behavior |
+|---|---|---|
+| `DATA-INT-001` | BLOCK | `raw_counts` must be integer-valued. This check applies only to raw counts; `estimated_counts` may be fractional. Not run for processed input. |
+| `DATA-RAW-001` | BLOCK | `raw_counts` and `estimated_counts` must be non-negative. Not run for processed input; negatives are valid for log/processed data. |
+| `DATA-LIBSIZE-001` | BLOCK | Every count-like sample must have a positive total. Not run for processed input. |
+| `DATA-SIZEFACTOR-001` | WARNING | At least one gene must be positive in every sample for median-of-ratios size factors. Not run for processed input. |
+| `DATA-TMM-001` | NOT_PERFORMED | TMM diagnostics are not implemented in count-matrix v1; they are delegated to edgeR. Recorded explicitly for every input type. |
+| `DATA-DIST-001` | REVIEW | Processed input only: flag sample medians more than `outlier_mad` MADs from the median of sample medians. Uses the unnormalized median absolute deviation of the sample medians. |
+| `DATA-MISS-001` | REVIEW | Processed input only: count missing expression cells (blank/`NA`/`n/a`/`none`/`null`/`missing`). Literal `NaN` and `Inf` are blocking under `A2-017`, not accepted as missing. |
+| `PROCESSING-001` | BLOCK / REVIEW | Processed input: absent `processing_description` = BLOCK; present = REVIEW with the text echoed in the issue and report. Never PASS. |
+| `DESIGN-PAIR-001` | BLOCK / WARNING / REVIEW | Paired only: `0` or `1` complete pair = BLOCK, `2` = WARNING, `3+` = PASS check record. Any incomplete subject = one aggregated REVIEW with the count and up to 5 sorted examples. No subject is removed and the design is never converted to unpaired. |
+| `DESIGN-PAIR-002` | REVIEW | `design_type=unpaired` with a `pairing_variable` = REVIEW. Paired declarations are recorded as a PASS check. |
+
+`DESIGN-REP-001/002/003` now use complete-pair counts when
+`design_type=paired`. A subject is complete only when it has every observed
+non-empty condition level. Blank/placeholder subjects are excluded here because
+`META-NA-001` owns those findings.
+
+### 10.3 Processed-input profile
+
+Processed input means `analysis_type=limma_processed` **or** one of
+`input_data_type` = `cpm`, `fpkm`, `tpm`, `log2_expression`, `vst_rlog`.
+
+For processed input, the following are recorded as
+`NOT_PERFORMED` / `NOT_APPLICABLE` with a reason in `audit.json`; they are never
+silently skipped and never recorded as PASS:
+
+- `DATA-INT-001`
+- `DATA-RAW-001`
+- `DATA-LIBSIZE-001`
+- `DATA-SIZEFACTOR-001`
+- `DATA-TMM-001` (with a processed-specific reason)
+
+Still executed for processed input:
+
+- sample-ID checks and matrix/metadata matching (`A2-016`)
+- numeric and finite checks (`A2-017`)
+- gene-identifier checks (`A2-014`, `A2-018`)
+- missing-expression REVIEW (`DATA-MISS-001`)
+- replicate structure (`DESIGN-REP-001/002/003`)
+- batch confounding (`A2-013`)
+- pairing completeness (`DESIGN-PAIR-001`)
+- per-sample distribution (`DATA-DIST-001`)
+- processing description (`PROCESSING-001`)
+
+Literal `NaN` is classified as non-finite (`NON_FINITE_COUNTS`) for processed
+input. Other missing placeholders are allowed through `A2-017` and reported by
+`DATA-MISS-001`, so the missing-value decision stays visible instead of being
+filled or blocked as text.
+
+`DATA-DIST-001` computes `median(sample_medians)` and
+`MAD = median(|sample_median - center|)`. A sample is flagged when
+`|sample_median - center| / MAD > outlier_mad`. If `MAD` is zero, any sample
+median different from the center is flagged. The report prints the threshold as
+`<value> MADs (proposed default: 3.0)`. The check reviews; it never removes a
+sample.
+
+### 10.4 Existing tests whose expectations changed
+
+Every change is deliberate; no assertion was weakened silently.
+
+| Test / case | Change | Why |
+|---|---|---|
+| All existing `AuditConfig(...)` constructions | Add `design_type`, usually `"paired"`. | The field is mandatory and keyword-only. Test fixtures keep their paired subject columns. |
+| `test_agent2.py::test_bad_example_is_blocked` | Blocking code `DATA-INPUT-001` -> `NON_INTEGER_COUNTS`. | Integer ownership moved to `DATA-INT-001`; `DATA-INPUT-001` now covers declared-type/analysis conflicts. |
+| `test_audit_artifact.py::test_clean_run_writes_canonical_audit_json` | Ruleset `1.1.0` -> `1.2.0`; config assertions add `design_type`, `processing_description`, `outlier_mad`; `not_performed` exact set grows to 6; summary `not_performed` `2` -> `6`. | New ruleset and config fields; `DATA-TMM-001`, `DATA-DIST-001`, `DATA-MISS-001` and `PROCESSING-001` are explicitly N/A for count input. |
+| `test_audit_artifact.py::test_blocked_run_keeps_exit_code_and_issue_codes` | `DATA-INPUT-001` -> `NON_INTEGER_COUNTS`. | Same integer-ownership change as above. |
+| `test_mutations.py::decimal_count` | Expected `DATA-INPUT-001` -> `NON_INTEGER_COUNTS`. | Decimal `raw_counts` is now owned by `DATA-INT-001`. |
+| `test_mutations.py::group_size_one` | Allowed side-effect blocking set adds `DESIGN-PAIR-001`. | The mutation leaves one complete subject, so complete-pair BLOCK also fires in paired mode. |
+| `test_step2_rules.py::test_meta_na_001_blocks_blank_pairing_variable` | Expected set adds `DESIGN-PAIR-001`. | Blanking `subject_id` leaves that subject with only one condition level. |
+| `test_step2_rules.py::test_meta_na_001_uses_field_role` (`pairing_variable` case) | Expected set adds `DESIGN-PAIR-001`. | Same incomplete-subject review; the `design_variable` and non-critical cases are unchanged. |
+| `test_step2_rules.py::test_design_rep_001_blocks_one_independent_unit` | Expected set removes `DESIGN-REP-003` and adds `DESIGN-PAIR-001`. | Paired `DESIGN-REP` now counts complete pairs; a group with fewer than two complete pairs cannot also PASS the independent-unit check. |
+| `test_step2_rules.py::test_design_rep_002_warns_two_independent_units` | Fixture changed from `T1/T2` to shared `D1/D2`; expected set adds `DESIGN-PAIR-001`. | Without shared subjects the fixture had zero complete pairs and would block; the change preserves the test's purpose (two independent units -> WARNING). |
+| `test_step2_rules.py::test_data_input_001_compares_declared_and_observed` | Parametrization adds expected rule/rule set. Decimal `raw_counts` expects `DATA-INT-001`; processed cases add `PROCESSING-001`; the decimal fixture value is `120.5`. | Integer ownership moved; processed input always gets `PROCESSING-001`; the larger decimal remains clearly non-integer. |
+| `test_step21_regressions.py::LAYOUT_DEPENDENT_CHECKS` | Adds `DATA-INT-001`, `DATA-RAW-001`, `DATA-LIBSIZE-001`, `DATA-SIZEFACTOR-001`. | These new matrix checks must be `NOT_PERFORMED` on a transposed layout, never PASS. |
+| `test_config.py::test_yaml_config_is_loaded_and_recorded` | Exact config dict adds `design_type`, `processing_description`, `outlier_mad`. | The resolved configuration is traceable in `audit.json`. |
+| `test_config.py::test_invalid_analysis_type_exits_2` | Constructed config adds `design_type`. | Mandatory field; the test still targets an invalid `analysis_type`. |
+
+New tests live in `tests/test_step3a_rules.py`. Each Step 3A rule has an
+exact rule-ID-set test or a directly paired positive/negative case, including:
+
+- mandatory `design_type`; paired without `pairing_variable` exits `2`
+- unpaired with `pairing_variable` REVIEW
+- `DESIGN-PAIR-001` `0`, `1`, `2`, `3+` complete pairs and incomplete subjects
+- complete-pair `DESIGN-REP` counting
+- `PROCESSING-001` absent/present and report echo
+- processed `NOT_PERFORMED` records for all five skipped checks
+- negative processed values and literal `NaN`/`Inf` blocking
+- `DATA-DIST-001` MAD outlier, default label and override
+- `DATA-MISS-001` missing-expression REVIEW
+- one exact-rule-ID-set case for each data-profile rule
+
+### 10.5 Current verification
+
+- `python -m pytest -q` -> 74 passed.
+- pydeseq2 run (`data/pydeseq2`, `data/pydeseq2/config.yaml`, output
+  `reports/pydeseq2_step3a`): verdict `PASS`; blocking `0`, warning `0`,
+  review `4`, info `4`, passed checks `27`, not performed `7`.
+- Processed profile: the five count-like checks are recorded as
+  `NOT_PERFORMED` with reasons; `PROCESSING-001` is BLOCK when the description
+  is absent and REVIEW when it is present; no skipped check is reported as PASS.
+- Transposed matrix: `FAIL`, one blocking issue `TRANSPOSED_MATRIX`; all
+  layout-dependent checks are `NOT_PERFORMED`.

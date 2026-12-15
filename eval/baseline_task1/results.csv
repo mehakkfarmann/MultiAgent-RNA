@@ -1,0 +1,17 @@
+dataset,fault,expected_detectable,status,exit_code,verdict,new_rule_codes,new_findings,detected,correct_code,expected_rule_codes,notes
+synthetic,F1_swapped_labels,yes,DETECTED,0,PASS,DESIGN-PAIR-001,DESIGN-PAIR-001:REVIEW,yes,yes,DESIGN-PAIR-001,
+airway,F1_swapped_labels,yes,DETECTED,0,PASS,DESIGN-PAIR-001;DESIGN-REP-002,DESIGN-PAIR-001:REVIEW;DESIGN-PAIR-001:WARNING;DESIGN-REP-002:WARNING,yes,yes,DESIGN-PAIR-001,
+synthetic,F2_missing_condition,yes,DETECTED,1,FAIL,A2-002,A2-002:BLOCK,yes,yes,A2-002,
+airway,F2_missing_condition,yes,DETECTED,1,FAIL,A2-002,A2-002:BLOCK,yes,yes,A2-002,
+synthetic,F3_batch_confounded,yes,DETECTED,1,FAIL,A2-013,A2-013:BLOCK,yes,yes,A2-013,
+airway,F3_batch_confounded,yes,DETECTED,1,FAIL,A2-013,A2-013:BLOCK,yes,yes,A2-013,
+synthetic,F4_reversed_contrast,no,NOT_COUNTED,0,PASS,-,-,NA,NA,-,"needs contrasts export and question card, not implemented"
+airway,F4_reversed_contrast,no,NOT_COUNTED,0,PASS,-,-,NA,NA,-,"needs contrasts export and question card, not implemented"
+synthetic,F5_wrong_gene_id,yes,MISSED,0,PASS,-,-,no,no,-,no matching rule exists in ruleset 1.2.0
+airway,F5_wrong_gene_id,yes,MISSED,0,PASS,-,-,no,no,-,no matching rule exists in ruleset 1.2.0
+synthetic,F6_uncollapsed_tech_reps,yes,MISSED,0,PASS,-,-,no,no,-,no matching rule exists in ruleset 1.2.0
+airway,F6_uncollapsed_tech_reps,yes,MISSED,0,PASS,-,-,no,no,-,no matching rule exists in ruleset 1.2.0
+synthetic,F7_mislabeled_sex,yes,MISSED,0,PASS,-,-,no,no,-,no matching rule exists in ruleset 1.2.0
+airway,F7_mislabeled_sex,yes,MISSED,0,PASS,-,-,no,no,-,no matching rule exists in ruleset 1.2.0
+synthetic,F8_normalized_as_raw,yes,DETECTED,1,FAIL,DATA-INT-001,DATA-INT-001:BLOCK,yes,yes,DATA-INT-001,
+airway,F8_normalized_as_raw,yes,DETECTED,1,FAIL,DATA-INT-001,DATA-INT-001:BLOCK,yes,yes,DATA-INT-001,

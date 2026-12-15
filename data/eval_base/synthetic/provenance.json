@@ -1,0 +1,17 @@
+{
+  "batches": [
+    "batch1",
+    "batch2"
+  ],
+  "conditions": [
+    "control",
+    "treated"
+  ],
+  "count_model": "negative binomial with gene-specific mean and dispersion, sample size factors, condition effects, and batch effects",
+  "dataset": "synthetic",
+  "generator": "data/eval_base/generate_synthetic.py",
+  "genes": 2500,
+  "samples": 12,
+  "seed": 20261213,
+  "subjects": 6
+}
