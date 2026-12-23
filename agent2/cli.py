@@ -53,6 +53,7 @@ from .config import (
     AuditConfig,
     ConfigError,
     config_help,
+    has_verified_adapter,
     resolve_config,
     validate_config,
 )
@@ -125,7 +126,7 @@ def _write_outputs(
     dataset: dict[str, int] | None,
     config: AuditConfig | None,
     verdict: str | None = None,
-) -> tuple[Path, Path]:
+) -> tuple[Path, Path, dict]:
     audit = build_audit(
         result,
         metadata_path,
@@ -136,7 +137,7 @@ def _write_outputs(
     )
     audit_path = write_audit(audit, out)
     report_path = write_report(audit, out)
-    return audit_path, report_path
+    return audit_path, report_path, audit
 
 
 def _write_error(
@@ -172,7 +173,7 @@ def _write_error(
     )
     print(f"ERROR: {prefix}: {exc}")
     try:
-        audit_path, report_path = _write_outputs(
+        audit_path, report_path, _ = _write_outputs(
             result,
             out,
             metadata_path,
@@ -282,6 +283,26 @@ def _run(
     counts = load_counts(counts_path)
 
     result = AuditResult()
+
+    if has_verified_adapter(config.analysis_type):
+        result.record_check(
+            "DESIGN-MODEL-001",
+            len(result.issues),
+            affected="analysis configuration",
+            observed=(
+                "Verified analysis adapter is available for analysis_type "
+                f"'{config.analysis_type}'."
+            ),
+        )
+    else:
+        result.not_performed(
+            "DESIGN-MODEL-001",
+            (
+                "Model check is not assessed: no verified adapter is "
+                f"implemented for analysis_type '{config.analysis_type}'."
+            ),
+            affected="analysis configuration",
+        )
 
     # These checks need resources that count-matrix v1 does not receive.
     result.not_performed(
@@ -980,7 +1001,7 @@ def _run(
             "matrix_samples": len(sample_columns),
             "genes": len(counts),
         }
-    audit_path, report_path = _write_outputs(
+    audit_path, report_path, audit = _write_outputs(
         result,
         out,
         metadata_path,
@@ -998,21 +1019,32 @@ def _run(
 
     dictionary_path = write_data_dictionary(out)
 
-    if result.approved:
-        clean_path = out / "metadata_clean.tsv"
-        md.to_csv(clean_path, sep="\t", index=False)
-        print("PASS: no blocking issues.")
-        print(f"Report:     {report_path}")
-        print(f"Audit:      {audit_path}")
-        print(f"Clean file: {clean_path}")
+    release_decision = audit["release_decision"]
+    if release_decision["decision"] == "HOLD":
+        # Release gate: a held task must never leave a file that looks like an
+        # approved metadata export (the stale file was removed at run start).
+        stale_clean = out / "metadata_clean.tsv"
+        if stale_clean.exists():
+            stale_clean.unlink()
+        if result.blocking:
+            print(f"FAIL: {len(result.blocking)} blocking issue(s).")
+        else:
+            print(
+                "FAIL: release decision Hold; metadata_clean.tsv was not written."
+            )
+        print(f"Report: {report_path}")
+        print(f"Audit:  {audit_path}")
         print(f"Dictionary: {dictionary_path}")
-        return 0
+        return 1
 
-    print(f"FAIL: {len(result.blocking)} blocking issue(s).")
-    print(f"Report: {report_path}")
-    print(f"Audit:  {audit_path}")
+    clean_path = out / "metadata_clean.tsv"
+    md.to_csv(clean_path, sep="\t", index=False)
+    print("PASS: no blocking issues.")
+    print(f"Report:     {report_path}")
+    print(f"Audit:      {audit_path}")
+    print(f"Clean file: {clean_path}")
     print(f"Dictionary: {dictionary_path}")
-    return 1
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -13,6 +13,10 @@ from typing import Any, Iterable
 import yaml
 
 ANALYSIS_TYPES = ("deseq2", "edger", "limma_voom", "limma_processed")
+# T30: methods with an implemented preflight adapter in this validator.
+# edger/limma_voom remain accepted config tokens but have no verified adapter,
+# so the requested fit is marked not assessed and held.
+VERIFIED_ANALYSIS_ADAPTERS = ("deseq2", "limma_processed")
 DESIGN_TYPES = ("unpaired", "paired")
 INPUT_DATA_TYPES = (
     "raw_counts",
@@ -35,6 +39,11 @@ REQUIRED_CONFIG_KEYS = (
 
 class ConfigError(ValueError):
     """Raised when the mandatory audit configuration is missing or invalid."""
+
+
+def has_verified_adapter(analysis_type: str | None) -> bool:
+    """Return whether the declared method has an implemented adapter."""
+    return analysis_type in VERIFIED_ANALYSIS_ADAPTERS
 
 
 @dataclass(frozen=True)

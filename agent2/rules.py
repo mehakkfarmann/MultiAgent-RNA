@@ -390,6 +390,14 @@ _rule(
     "subject_id",
     "each subject_id appears in at most one sample row per condition",
 )
+_rule(
+    "DESIGN-MODEL-001",
+    "Requested analysis method has a verified adapter",
+    "REVIEW",
+    "check_analysis_adapter",
+    "analysis configuration",
+    "analysis_type is supported by an implemented adapter",
+)
 
 # Checks that cannot run in count-matrix v1 are documented, not hidden.
 _rule(

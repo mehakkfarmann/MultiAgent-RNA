@@ -19,6 +19,7 @@ import pydantic
 from . import __version__
 from .checks import AuditResult
 from .config import AuditConfig
+from .decisions import SPEC_SEVERITIES, build_decision_model
 from .rules import RULESET_VERSION, rule_dicts
 from .schema import ALLOWED_VALUES, RECOMMENDED_FIELDS, REQUIRED_FIELDS
 
@@ -50,6 +51,24 @@ def _environment() -> dict[str, str]:
     }
 
 
+def _finding_revision(
+    metadata_sha: str | None,
+    counts_sha: str | None,
+    config: AuditConfig | None,
+) -> str:
+    """Deterministic revision ID for findings (no timestamps or randomness)."""
+    payload = {
+        "metadata_sha256": metadata_sha,
+        "counts_sha256": counts_sha,
+        "ruleset_version": RULESET_VERSION,
+        "config": config.to_dict() if config is not None else None,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+    return hashlib.sha256(encoded).hexdigest()[:12]
+
+
 def build_audit(
     result: AuditResult,
     metadata_path: Path | str,
@@ -59,15 +78,37 @@ def build_audit(
     verdict: str | None = None,
 ) -> dict[str, Any]:
     """Build the canonical audit record from deterministic results."""
-    issues = [issue.to_dict() for issue in result.issues]
+    raw_issues = [issue.to_dict() for issue in result.issues]
     checks = [check.to_dict() for check in result.checks]
+    metadata = Path(metadata_path)
+    counts = Path(counts_path)
+    metadata_sha = sha256_file(metadata)
+    counts_sha = sha256_file(counts)
+    decision_model = build_decision_model(
+        raw_issues,
+        checks,
+        config,
+        _finding_revision(metadata_sha, counts_sha, config),
+    )
+    issues = decision_model["enriched_issues"]
     not_performed = [
         check for check in checks if check["outcome"] == "NOT_PERFORMED"
     ]
     errors = [check for check in checks if check["outcome"] == "ERROR"]
     blocking = sum(1 for issue in result.issues if issue.severity == "BLOCK")
+    release_decision = decision_model["release_decision"]
     if verdict is None:
-        verdict = "ERROR" if errors else ("FAIL" if blocking else "PASS")
+        if errors:
+            verdict = "ERROR"
+        elif blocking or release_decision["decision"] == "HOLD":
+            verdict = "FAIL"
+        else:
+            verdict = "PASS"
+    release_decision["validation_status"] = verdict
+    if verdict == "ERROR":
+        release_decision["cli_exit_code"] = 2
+        release_decision["metadata_clean_export_allowed"] = False
+    decision_model["validation_status"] = verdict
 
     summary = {
         "checks_total": len(checks),
@@ -80,10 +121,14 @@ def build_audit(
         "info": sum(1 for issue in result.issues if issue.severity == "PASS"),
         "not_performed": len(not_performed),
         "errors": len(errors),
+        "spec_severity_counts": {
+            severity: sum(
+                1 for issue in issues if issue.get("spec_severity") == severity
+            )
+            for severity in SPEC_SEVERITIES
+        },
     }
 
-    metadata = Path(metadata_path)
-    counts = Path(counts_path)
     return {
         "audit_version": "1.0",
         "ruleset_version": RULESET_VERSION,
@@ -92,15 +137,16 @@ def build_audit(
         .isoformat(timespec="seconds")
         .replace("+00:00", "Z"),
         "verdict": verdict,
+        "validation_status": verdict,
         "config": config.to_dict() if config is not None else None,
         "inputs": {
             "metadata": {
                 "path": str(metadata),
-                "sha256": sha256_file(metadata),
+                "sha256": metadata_sha,
             },
             "counts": {
                 "path": str(counts),
-                "sha256": sha256_file(counts),
+                "sha256": counts_sha,
             },
         },
         "environment": _environment(),
@@ -110,6 +156,21 @@ def build_audit(
         "issues": issues,
         "checks": checks,
         "not_performed": not_performed,
+        "finding_revision": decision_model["findings"][0]["revision"]
+        if decision_model["findings"]
+        else _finding_revision(metadata_sha, counts_sha, config),
+        "spec_severity_vocabulary": decision_model["spec_severity_vocabulary"],
+        "task_decision_vocabulary": decision_model["task_decision_vocabulary"],
+        "task_decision_labels": decision_model["task_decision_labels"],
+        "default_decision_by_severity": decision_model[
+            "default_decision_by_severity"
+        ],
+        "legacy_verdict_note": decision_model["legacy_verdict_note"],
+        "findings": decision_model["findings"],
+        "task_decisions": decision_model["task_decisions"],
+        "release_decision": release_decision,
+        "acknowledgements": decision_model["acknowledgements"],
+        "release_approval": decision_model["release_approval"],
     }
 
 
@@ -136,6 +197,8 @@ def _dataset_value(value: object) -> object:
 def _render_issue(issue: dict[str, Any]) -> list[str]:
     lines = [f"- **{issue['code']}** — {issue['message']}"]
     evidence = f"  - *Status:* {issue['status']} | *Affected:* {issue['affected']}"
+    if issue.get("spec_severity"):
+        evidence += f" | *Spec severity:* {issue['spec_severity']}"
     lines.append(evidence)
     if issue.get("expected"):
         lines.append(f"  - *Expected:* {issue['expected']}")
@@ -206,6 +269,87 @@ def render_markdown(audit: dict[str, Any]) -> str:
         f"- Genes: {_dataset_value(dataset.get('genes'))}",
         "",
     ]
+
+    release = audit.get("release_decision")
+    task_decisions = audit.get("task_decisions")
+    if release is not None and task_decisions is not None:
+        approval = audit.get("release_approval", {})
+        acknowledgements = audit.get("acknowledgements", {})
+        recorded_ack = acknowledgements.get("recorded", [])
+        lines += [
+            "## Release Decision",
+            "",
+            f"- Validation status: **{audit.get('validation_status', audit['verdict'])}**",
+            (
+                f"- Release decision: **{release['display_decision']}** "
+                f"(`{release['decision']}`)"
+            ),
+            (
+                "- Release approval: "
+                f"**{approval.get('status', 'UNKNOWN')}** "
+                f"(approved={approval.get('approved', False)}, "
+                f"eligible for review={approval.get('eligible_for_review', False)})"
+            ),
+            (
+                "- Acknowledgements: "
+                f"{acknowledgements.get('status', 'UNKNOWN')} "
+                f"({len(recorded_ack)} recorded; "
+                "acknowledgement cannot override validation)"
+            ),
+            (
+                "- metadata_clean.tsv permitted: "
+                + ("yes" if release.get("metadata_clean_export_allowed") else "no")
+            ),
+            "",
+        ]
+        for reason in release.get("reasons", []):
+            lines.append(f"- Release reason: {reason}")
+        lines.append("")
+        lines += ["### Task Decisions", ""]
+        decision_rank = {
+            "HOLD": 0,
+            "PROCEED_WITH_LIMITATION": 1,
+            "PROCEED": 2,
+        }
+        ordered_tasks = sorted(
+            task_decisions,
+            key=lambda task: (
+                decision_rank.get(task.get("decision"), 9),
+                task.get("task", ""),
+            ),
+        )
+        findings_by_id = {
+            finding["finding_id"]: finding
+            for finding in audit.get("findings", [])
+        }
+        for task in ordered_tasks:
+            lines.append(
+                f"- Task `{task['task']}` — **{task['display_decision']}** "
+                f"(`{task['decision']}`)"
+            )
+            lines.append(f"  - Scope: {task['scope']}")
+            lines.append(
+                f"  - Assessment: {task.get('validation_status', 'UNKNOWN')}"
+            )
+            for reason in task.get("reasons", [])[:5]:
+                lines.append(f"  - Reason: {reason}")
+            task_findings = [
+                findings_by_id[finding_id]
+                for finding_id in task.get("finding_ids", [])
+                if finding_id in findings_by_id
+            ]
+            for finding in task_findings[:5]:
+                lines.append(
+                    f"  - Finding {finding['finding_id']}: {finding['code']} "
+                    f"({finding['severity']}, status {finding['status']}) — "
+                    f"affected: {finding['evidence_location']}"
+                )
+            if len(task_findings) > 5:
+                lines.append(
+                    f"  - ... and {len(task_findings) - 5} more finding(s); "
+                    "full list in audit.json."
+                )
+        lines.append("")
 
     for severity in ("BLOCK", "WARNING", "REVIEW", "PASS"):
         items = [i for i in issues if i.get("severity") == severity]

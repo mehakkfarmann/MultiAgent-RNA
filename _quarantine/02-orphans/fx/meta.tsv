@@ -1,0 +1,5 @@
+sample_id	condition	batch
+S1	ctrl	A
+S2	ctrl	A
+S3	treated	B
+S4	treated	B
