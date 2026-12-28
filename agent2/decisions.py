@@ -68,6 +68,7 @@ ANALYSIS_ONLY_RULES = frozenset(
         "A2-016",  # metadata/matrix sample-ID matching
         "A2-017",  # numeric/finite count values
         "A2-018",  # unique gene IDs
+        "IDENTITY-001",  # trusted sample identity fingerprints
         "DATA-INPUT-001",  # declared input type versus matrix/analysis
         "DATA-INT-001",  # integer raw counts
         "DATA-GENEID-001",  # gene ID version suffixes
@@ -317,6 +318,24 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         MAJOR,
         "Spec 11.1 Major: duplicate gene IDs leave feature identity/aggregation "
         "ambiguous, putting interpretation in doubt even though software may run.",
+    ),
+    (
+        "SAMPLE_IDENTITY_MISMATCH",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical and section 4.3: a sample column's trusted "
+        "fingerprint does not match the manifest, so the observation identity "
+        "and any inference using that column are unreliable.",
+    ),
+    (
+        "IDENTITY_MANIFEST_INVALID",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical and section 4.3: the trusted identity manifest is "
+        "malformed, incomplete or unreadable, so sample identity cannot be "
+        "verified and the dependent analysis must be held.",
     ),
     (
         "CHECK_ERROR",
@@ -647,6 +666,7 @@ def task_specs(config: Any) -> tuple[dict[str, Any], ...]:
         ("A2-016",),
         ("A2-017",),
         ("A2-018",),
+        ("IDENTITY-001",),
     ]
     if config is None:
         analysis_scope = (
@@ -795,7 +815,7 @@ def _owner_role(rule_id: str) -> str:
         return "Data provider"
     if rule_id in {"A2-014", "A2-015", "A2-016", "A2-017", "A2-018"} or (
         rule_id.startswith("DATA-")
-    ):
+    ) or rule_id == "IDENTITY-001":
         return "Sequencing/data provider"
     if rule_id.startswith("DESIGN-"):
         return "Study investigator"

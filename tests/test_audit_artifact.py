@@ -6,6 +6,7 @@ from pathlib import Path
 
 from agent2.cli import run
 from agent2.config import AuditConfig
+from tests._identity_fixture import write_identity_manifest_from_tsv
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = AuditConfig(
@@ -40,7 +41,19 @@ def _load(out: Path) -> dict:
 def test_clean_run_writes_canonical_audit_json(tmp_path):
     metadata = ROOT / "data" / "example_clean" / "metadata.tsv"
     counts = ROOT / "data" / "example_clean" / "counts.tsv"
-    assert run(metadata, counts, tmp_path, config=CONFIG) == 0
+    manifest = write_identity_manifest_from_tsv(
+        counts, tmp_path / "identity_manifest.tsv"
+    )
+    assert (
+        run(
+            metadata,
+            counts,
+            tmp_path,
+            config=CONFIG,
+            identity_manifest=manifest,
+        )
+        == 0
+    )
 
     audit = _load(tmp_path)
     assert audit["verdict"] == "PASS"

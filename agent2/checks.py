@@ -6,10 +6,15 @@ No network, no LLM, no hidden state: same input -> same verdict.
 
 from __future__ import annotations
 
+import csv
+import hashlib
+import json
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -297,15 +302,22 @@ class AuditResult:
         )
 
     def not_performed(
-        self, rule_id: str, reason: str, *, affected: str | None = None
+        self,
+        rule_id: str,
+        reason: str,
+        *,
+        affected: str | None = None,
+        status: str = "NOT_APPLICABLE",
     ) -> None:
         rule = RULES[rule_id]
+        if status not in STATUS_LABELS:
+            raise ValueError(f"Unknown check status label: {status}")
         self.checks.append(
             CheckResult(
                 rule_id=rule_id,
                 title=rule.title,
                 outcome="NOT_PERFORMED",
-                status="NOT_APPLICABLE",
+                status=status,
                 affected=affected or rule.affected,
                 observed=reason,
                 expected=rule.expected,
@@ -1400,6 +1412,331 @@ def _id_hint(sample_id: str, other_ids: set[str]) -> str:
                 "Use one exact spelling everywhere."
             )
     return ""
+
+
+# --------------------------------------------------------- sample identity
+IDENTITY_DIFF_PREVIEW = 5
+
+
+def _identity_invalid(result: AuditResult, message: str, observed: str) -> None:
+    result.add(
+        "blocking",
+        "IDENTITY_MANIFEST_INVALID",
+        message,
+        (
+            "Supply a complete, unambiguous trusted identity manifest created "
+            "from per-sample source values, then rerun the validator."
+        ),
+        affected="identity manifest",
+        observed=observed,
+    )
+
+
+def _identity_value_key(value: str | None) -> list[Any]:
+    """Exact value key: equal finite decimals match without rounding."""
+    if value is None:
+        return ["missing"]
+    text = str(value)
+    try:
+        number = Decimal(text)
+    except (InvalidOperation, ValueError):
+        return ["text", text]
+    if not number.is_finite():
+        return ["text", text]
+    sign, digits, exponent = number.as_tuple()
+    digit_list = list(digits)
+    while len(digit_list) > 1 and digit_list[-1] == 0:
+        digit_list.pop()
+        exponent += 1
+    if not any(digit_list):
+        return ["number", 0, "0", 0]
+    return [
+        "number",
+        int(sign),
+        "".join(str(digit) for digit in digit_list),
+        int(exponent),
+    ]
+
+
+def _identity_fingerprint(gene_values: dict[str, str]) -> str:
+    """Stable fingerprint of one sample's gene->value pairs, row-order free."""
+    payload = [
+        [gene_id, _identity_value_key(gene_values[gene_id])]
+        for gene_id in sorted(gene_values)
+    ]
+    encoded = json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _read_identity_manifest(
+    manifest_path: Path, result: AuditResult
+) -> tuple[list[str], list[list[str]]] | None:
+    """Read and structurally validate the raw manifest TSV."""
+    try:
+        with Path(manifest_path).open(
+            "r", encoding="utf-8-sig", newline=""
+        ) as handle:
+            rows = list(csv.reader(handle, delimiter="\t"))
+    except (OSError, UnicodeError, csv.Error) as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+        _identity_invalid(
+            result,
+            (
+                f"Identity manifest '{manifest_path}' could not be read: "
+                f"{reason}."
+            ),
+            reason,
+        )
+        return None
+
+    if not rows:
+        _identity_invalid(
+            result,
+            f"Identity manifest '{manifest_path}' is empty.",
+            "empty manifest file",
+        )
+        return None
+
+    header = rows[0]
+    problems: list[str] = []
+    if not header or header[0] != "gene_id":
+        problems.append("header must start with 'gene_id'")
+    if len(header) < 2:
+        problems.append("header must include at least one sample column")
+    blank_headers = [
+        str(index + 1) for index, name in enumerate(header) if name.strip() == ""
+    ]
+    if blank_headers:
+        problems.append(
+            "blank header cell(s) at position(s) "
+            + ", ".join(blank_headers[:IDENTITY_DIFF_PREVIEW])
+        )
+    duplicate_headers = sorted(
+        name
+        for name, count in Counter(header).items()
+        if count > 1
+    )
+    if duplicate_headers:
+        shown = ", ".join(repr(name) for name in duplicate_headers[:IDENTITY_DIFF_PREVIEW])
+        problems.append(f"duplicate header(s): {shown}")
+    if len(rows) < 2:
+        problems.append("no gene rows")
+    if len(header) >= 2 and len(rows) >= 2:
+        for line_number, row in enumerate(rows[1:], start=2):
+            if len(row) != len(header):
+                problems.append(
+                    f"row {line_number} has {len(row)} field(s), expected "
+                    f"{len(header)}"
+                )
+                if len(problems) >= IDENTITY_DIFF_PREVIEW:
+                    break
+    if problems:
+        summary = "; ".join(problems[:IDENTITY_DIFF_PREVIEW])
+        _identity_invalid(
+            result,
+            f"Identity manifest '{manifest_path}' is malformed: {summary}.",
+            summary,
+        )
+        return None
+
+    data_rows = rows[1:]
+    gene_ids = [row[0] for row in data_rows]
+    blank_genes = [
+        str(index + 2)
+        for index, gene_id in enumerate(gene_ids)
+        if gene_id.strip() == ""
+    ]
+    duplicate_genes = sorted(
+        gene_id
+        for gene_id, count in Counter(gene_ids).items()
+        if count > 1
+    )
+    blank_cells: list[str] = []
+    for row_index, row in enumerate(data_rows, start=2):
+        for column_index in range(1, len(row)):
+            if row[column_index].strip() == "":
+                blank_cells.append(
+                    f"row {row_index}, column '{header[column_index]}'"
+                )
+                if len(blank_cells) >= IDENTITY_DIFF_PREVIEW:
+                    break
+        if len(blank_cells) >= IDENTITY_DIFF_PREVIEW:
+            break
+
+    if blank_genes:
+        problems.append(
+            "blank gene_id at row(s) " + ", ".join(blank_genes[:IDENTITY_DIFF_PREVIEW])
+        )
+    if duplicate_genes:
+        shown = ", ".join(
+            repr(gene_id) for gene_id in duplicate_genes[:IDENTITY_DIFF_PREVIEW]
+        )
+        problems.append(f"duplicate gene_id row(s): {shown}")
+    if blank_cells:
+        problems.append(
+            "blank value(s) at " + "; ".join(blank_cells[:IDENTITY_DIFF_PREVIEW])
+        )
+    if problems:
+        summary = "; ".join(problems[:IDENTITY_DIFF_PREVIEW])
+        _identity_invalid(
+            result,
+            f"Identity manifest '{manifest_path}' has invalid entries: {summary}.",
+            summary,
+        )
+        return None
+    return header, data_rows
+
+
+def check_identity_manifest(
+    counts: pd.DataFrame, manifest_path: Path, result: AuditResult
+) -> None:
+    """Compare trusted per-sample fingerprints by sample_id and gene_id."""
+    if "gene_id" not in counts.columns:
+        result.not_performed(
+            "IDENTITY-001",
+            (
+                "Identity comparison skipped because the count matrix has no "
+                "gene_id column."
+            ),
+            affected="count matrix",
+        )
+        return
+
+    gene_ids = [str(value) for value in counts["gene_id"].tolist()]
+    if not gene_ids or any(gene_id.strip() == "" for gene_id in gene_ids):
+        result.not_performed(
+            "IDENTITY-001",
+            "Identity comparison skipped because the count matrix has blank gene_id values.",
+            affected="count matrix",
+        )
+        return
+    if len(set(gene_ids)) != len(gene_ids):
+        result.not_performed(
+            "IDENTITY-001",
+            (
+                "Identity comparison skipped because the count matrix has "
+                "duplicate gene_id values."
+            ),
+            affected="count matrix",
+        )
+        return
+
+    sample_ids = matrix_sample_ids(counts)
+    if not sample_ids:
+        result.not_performed(
+            "IDENTITY-001",
+            "Identity comparison skipped because the count matrix has no sample columns.",
+            affected="count matrix",
+        )
+        return
+
+    parsed = _read_identity_manifest(manifest_path, result)
+    if parsed is None:
+        return
+    header, data_rows = parsed
+    manifest_samples = header[1:]
+
+    missing_samples = sorted(set(sample_ids) - set(manifest_samples))
+    extra_samples = sorted(set(manifest_samples) - set(sample_ids))
+    manifest_genes = [row[0] for row in data_rows]
+    missing_genes = sorted(set(gene_ids) - set(manifest_genes))
+    extra_genes = sorted(set(manifest_genes) - set(gene_ids))
+    coverage_problems: list[str] = []
+    if missing_samples:
+        coverage_problems.append(
+            "missing manifest sample column(s): "
+            + ", ".join(missing_samples[:IDENTITY_DIFF_PREVIEW])
+        )
+    if extra_samples:
+        coverage_problems.append(
+            "manifest sample column(s) not in matrix: "
+            + ", ".join(extra_samples[:IDENTITY_DIFF_PREVIEW])
+        )
+    if missing_genes:
+        coverage_problems.append(
+            "missing manifest gene row(s): "
+            + ", ".join(missing_genes[:IDENTITY_DIFF_PREVIEW])
+        )
+    if extra_genes:
+        coverage_problems.append(
+            "manifest gene row(s) not in matrix: "
+            + ", ".join(extra_genes[:IDENTITY_DIFF_PREVIEW])
+        )
+    if coverage_problems:
+        summary = "; ".join(coverage_problems)
+        _identity_invalid(
+            result,
+            (
+                f"Identity manifest '{manifest_path}' does not cover the count "
+                f"matrix exactly: {summary}."
+            ),
+            summary,
+        )
+        return
+
+    manifest_values = {sample_id: {} for sample_id in manifest_samples}
+    for row in data_rows:
+        gene_id = row[0]
+        for column_index, sample_id in enumerate(manifest_samples, start=1):
+            manifest_values[sample_id][gene_id] = row[column_index]
+
+    observed_values = {sample_id: {} for sample_id in sample_ids}
+    for _, row in counts.iterrows():
+        gene_id = str(row["gene_id"])
+        for sample_id in sample_ids:
+            observed_values[sample_id][gene_id] = str(row[sample_id])
+
+    for sample_id in sorted(sample_ids):
+        observed = observed_values[sample_id]
+        expected = manifest_values[sample_id]
+        observed_fp = _identity_fingerprint(observed)
+        expected_fp = _identity_fingerprint(expected)
+        if observed_fp == expected_fp:
+            continue
+        differing = [
+            gene_id
+            for gene_id in sorted(set(observed) | set(expected))
+            if _identity_value_key(observed.get(gene_id))
+            != _identity_value_key(expected.get(gene_id))
+        ]
+        shown = differing[:IDENTITY_DIFF_PREVIEW]
+        preview = "; ".join(
+            (
+                f"gene '{gene_id}': observed '{observed.get(gene_id, '')}', "
+                f"expected '{expected.get(gene_id, '')}'"
+            )
+            for gene_id in shown
+        )
+        more = (
+            f"; and {len(differing) - len(shown)} more"
+            if len(differing) > len(shown)
+            else ""
+        )
+        message = (
+            f"Sample '{sample_id}' identity fingerprint mismatch in count-matrix "
+            f"column '{sample_id}': observed {observed_fp}, expected "
+            f"{expected_fp} from the trusted manifest. "
+            f"{len(differing)} gene value(s) differ (first "
+            f"{len(shown)}: {preview}{more})."
+        )
+        result.add(
+            "blocking",
+            "SAMPLE_IDENTITY_MISMATCH",
+            message,
+            (
+                "Do not rename or reorder columns to match the manifest. "
+                "Restore the original sample header/value pairing from the "
+                "trusted source record, confirm the delivery, and rerun the validator."
+            ),
+            affected=sample_id,
+            observed=(
+                f"fingerprint {observed_fp}; {len(differing)} differing gene "
+                f"value(s): {preview}{more}"
+            ),
+            expected=f"fingerprint {expected_fp}",
+        )
 
 
 def _numeric_matrix(counts: pd.DataFrame) -> pd.DataFrame | None:

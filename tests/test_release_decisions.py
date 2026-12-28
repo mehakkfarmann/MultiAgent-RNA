@@ -10,6 +10,7 @@ import pytest
 
 from agent2.cli import run
 from agent2.config import AuditConfig
+from tests._identity_fixture import write_identity_manifest
 from agent2.decisions import (
     CRITICAL,
     DEFAULT_DECISION_BY_SEVERITY,
@@ -74,9 +75,17 @@ def write(md: pd.DataFrame, counts: pd.DataFrame, folder: Path):
 
 
 def run_case(md: pd.DataFrame, counts: pd.DataFrame, tmp_path: Path, name="out"):
-    metadata_path, counts_path = write(md, counts, tmp_path / f"{name}_in")
+    folder = tmp_path / f"{name}_in"
+    metadata_path, counts_path = write(md, counts, folder)
+    manifest = write_identity_manifest(counts, folder / "identity_manifest.tsv")
     out = tmp_path / name
-    code = run(metadata_path, counts_path, out, config=CONFIG)
+    code = run(
+        metadata_path,
+        counts_path,
+        out,
+        config=CONFIG,
+        identity_manifest=manifest,
+    )
     audit = json.loads((out / "audit.json").read_text(encoding="utf-8"))
     report = (out / "audit_report.md").read_text(encoding="utf-8")
     return code, audit, report, out
@@ -545,10 +554,31 @@ def test_audit_decisions_are_deterministic_except_generated_at(tmp_path):
     md = base_metadata()
     counts = counts_for(md)
     metadata_path, counts_path = write(md, counts, tmp_path / "input")
+    manifest = write_identity_manifest(
+        counts, tmp_path / "input" / "identity_manifest.tsv"
+    )
     out1 = tmp_path / "first"
     out2 = tmp_path / "second"
-    assert run(metadata_path, counts_path, out1, config=CONFIG) == 0
-    assert run(metadata_path, counts_path, out2, config=CONFIG) == 0
+    assert (
+        run(
+            metadata_path,
+            counts_path,
+            out1,
+            config=CONFIG,
+            identity_manifest=manifest,
+        )
+        == 0
+    )
+    assert (
+        run(
+            metadata_path,
+            counts_path,
+            out2,
+            config=CONFIG,
+            identity_manifest=manifest,
+        )
+        == 0
+    )
     audit1 = json.loads((out1 / "audit.json").read_text(encoding="utf-8"))
     audit2 = json.loads((out2 / "audit.json").read_text(encoding="utf-8"))
     report1 = (out1 / "audit_report.md").read_text(encoding="utf-8")

@@ -10,6 +10,7 @@ import pytest
 
 from agent2.cli import run
 from agent2.config import AuditConfig
+from tests._identity_fixture import write_identity_manifest
 
 BASELINE = {"A2-013", "A2-019", "DATA-INPUT-001", "DESIGN-REP-003"}
 
@@ -54,8 +55,17 @@ def write(md: pd.DataFrame, counts: pd.DataFrame, folder: Path):
 
 def run_case(md, counts, tmp_path, config, name="out"):
     metadata_path, counts_path = write(md, counts, tmp_path / "in")
+    manifest = write_identity_manifest(
+        counts, tmp_path / "in" / "identity_manifest.tsv"
+    )
     out = tmp_path / name
-    code = run(metadata_path, counts_path, out, config=config)
+    code = run(
+        metadata_path,
+        counts_path,
+        out,
+        config=config,
+        identity_manifest=manifest,
+    )
     audit = json.loads((out / "audit.json").read_text(encoding="utf-8"))
     return code, audit, out
 

@@ -10,6 +10,7 @@ import pytest
 from agent2.cli import run
 from agent2.config import AuditConfig
 from agent2.decisions import build_decision_model, task_specs
+from tests._identity_fixture import write_identity_manifest_from_tsv
 
 ROOT = Path(__file__).resolve().parents[1]
 METADATA = ROOT / "data" / "example_clean" / "metadata.tsv"
@@ -66,7 +67,16 @@ def test_unsupported_analysis_type_is_not_assessed_and_held(
 
 def test_supported_analysis_type_clean_control_proceeds(tmp_path):
     out = tmp_path / "deseq2"
-    code = run(METADATA, COUNTS, out, config=_config("deseq2"))
+    manifest = write_identity_manifest_from_tsv(
+        COUNTS, tmp_path / "identity_manifest.tsv"
+    )
+    code = run(
+        METADATA,
+        COUNTS,
+        out,
+        config=_config("deseq2"),
+        identity_manifest=manifest,
+    )
     audit = json.loads((out / "audit.json").read_text(encoding="utf-8"))
 
     assert code == 0

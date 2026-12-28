@@ -218,6 +218,14 @@ _rule(
     "gene_id",
     "one row per gene ID before differential expression",
 )
+_rule(
+    "IDENTITY-001",
+    "Count-matrix sample identity matches the trusted manifest",
+    "BLOCK",
+    "check_identity_manifest",
+    "count matrix",
+    "each sample column matches its trusted per-sample gene/value fingerprint",
+)
 
 # Audit bookkeeping.
 _rule(
@@ -442,6 +450,8 @@ CODE_TO_RULE: dict[str, str] = {
     "NON_NUMERIC_COUNTS": "A2-017",
     "NON_FINITE_COUNTS": "A2-017",
     "DUPLICATE_GENE_ID": "A2-018",
+    "SAMPLE_IDENTITY_MISMATCH": "IDENTITY-001",
+    "IDENTITY_MANIFEST_INVALID": "IDENTITY-001",
     "SUMMARY": "A2-019",
     "CHECK_ERROR": "A2-020",
     "META-INPUT-001": "META-INPUT-001",

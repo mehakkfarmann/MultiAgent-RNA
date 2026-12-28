@@ -10,6 +10,7 @@ import pandas as pd
 
 from agent2.cli import run
 from agent2.config import AuditConfig
+from tests._identity_fixture import write_identity_manifest
 
 CONFIG = AuditConfig(
     analysis_type="deseq2",
@@ -71,8 +72,17 @@ def write(md: pd.DataFrame, counts: pd.DataFrame, folder: Path):
 
 def run_case(md: pd.DataFrame, counts: pd.DataFrame, tmp_path: Path):
     metadata_path, counts_path = write(md, counts, tmp_path / "in")
+    manifest = write_identity_manifest(
+        counts, tmp_path / "in" / "identity_manifest.tsv"
+    )
     out = tmp_path / "out"
-    code = run(metadata_path, counts_path, out, config=CONFIG)
+    code = run(
+        metadata_path,
+        counts_path,
+        out,
+        config=CONFIG,
+        identity_manifest=manifest,
+    )
     audit = json.loads((out / "audit.json").read_text(encoding="utf-8"))
     report = (out / "audit_report.md").read_text(encoding="utf-8")
     return code, audit, report
@@ -140,7 +150,19 @@ def test_cli_and_artifacts_use_pass_and_fail(tmp_path, capsys):
     counts = counts_for(md)
 
     metadata_path, counts_path = write(md, counts, tmp_path / "pass")
-    assert run(metadata_path, counts_path, tmp_path / "pass_out", config=CONFIG) == 0
+    manifest = write_identity_manifest(
+        counts, tmp_path / "pass" / "identity_manifest.tsv"
+    )
+    assert (
+        run(
+            metadata_path,
+            counts_path,
+            tmp_path / "pass_out",
+            config=CONFIG,
+            identity_manifest=manifest,
+        )
+        == 0
+    )
     stdout = capsys.readouterr().out
     assert stdout.startswith("PASS: no blocking issues.")
     pass_audit = json.loads(
@@ -154,7 +176,16 @@ def test_cli_and_artifacts_use_pass_and_fail(tmp_path, capsys):
 
     bad_md = pd.concat([md, md.iloc[[0]]], ignore_index=True)
     metadata_path, counts_path = write(bad_md, counts, tmp_path / "fail")
-    assert run(metadata_path, counts_path, tmp_path / "fail_out", config=CONFIG) == 1
+    assert (
+        run(
+            metadata_path,
+            counts_path,
+            tmp_path / "fail_out",
+            config=CONFIG,
+            identity_manifest=manifest,
+        )
+        == 1
+    )
     stdout = capsys.readouterr().out
     assert stdout.startswith("FAIL: 1 blocking issue(s).")
     fail_audit = json.loads(

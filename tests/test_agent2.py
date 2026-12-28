@@ -2,6 +2,7 @@ from pathlib import Path
 
 from agent2.cli import run
 from agent2.config import AuditConfig
+from tests._identity_fixture import write_identity_manifest_from_tsv
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = AuditConfig(
@@ -14,11 +15,16 @@ CONFIG = AuditConfig(
 
 
 def test_clean_example_is_approved(tmp_path):
+    manifest = write_identity_manifest_from_tsv(
+        ROOT / "data" / "example_clean" / "counts.tsv",
+        tmp_path / "identity_manifest.tsv",
+    )
     code = run(
         ROOT / "data" / "example_clean" / "metadata.tsv",
         ROOT / "data" / "example_clean" / "counts.tsv",
         tmp_path,
         config=CONFIG,
+        identity_manifest=manifest,
     )
     assert code == 0
     assert (tmp_path / "metadata_clean.tsv").exists()
@@ -52,12 +58,17 @@ def test_bad_example_is_blocked(tmp_path, capsys):
 
 
 def test_error_run_removes_stale_dictionary(tmp_path):
+    manifest = write_identity_manifest_from_tsv(
+        ROOT / "data" / "example_clean" / "counts.tsv",
+        tmp_path / "identity_manifest.tsv",
+    )
     assert (
         run(
             ROOT / "data" / "example_clean" / "metadata.tsv",
             ROOT / "data" / "example_clean" / "counts.tsv",
             tmp_path,
             config=CONFIG,
+            identity_manifest=manifest,
         )
         == 0
     )

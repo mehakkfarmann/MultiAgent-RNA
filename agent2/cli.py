@@ -22,6 +22,7 @@ from .checks import (
     check_gene_column,
     check_gene_id_versions,
     check_id_matching,
+    check_identity_manifest,
     check_input_provenance,
     check_integer_counts,
     check_library_sizes,
@@ -126,6 +127,7 @@ def _write_outputs(
     dataset: dict[str, int] | None,
     config: AuditConfig | None,
     verdict: str | None = None,
+    identity_manifest: Path | str | None = None,
 ) -> tuple[Path, Path, dict]:
     audit = build_audit(
         result,
@@ -134,6 +136,7 @@ def _write_outputs(
         dataset=dataset,
         config=config,
         verdict=verdict,
+        identity_manifest=identity_manifest,
     )
     audit_path = write_audit(audit, out)
     report_path = write_report(audit, out)
@@ -147,6 +150,7 @@ def _write_error(
     counts_path: Path,
     config: AuditConfig | None,
     prefix: str,
+    identity_manifest: Path | str | None = None,
 ) -> int:
     result = AuditResult()
     result.add(
@@ -181,6 +185,7 @@ def _write_error(
             dataset=None,
             config=config,
             verdict="ERROR",
+            identity_manifest=identity_manifest,
         )
     except Exception as write_exc:
         print(
@@ -208,6 +213,7 @@ def run(
     design_type: str | None = None,
     processing_description: str | None = None,
     outlier_mad: float | None = None,
+    identity_manifest: Path | str | None = None,
 ) -> int:
     out = Path(out_dir)
     try:
@@ -261,10 +267,17 @@ def run(
             Path(counts_path),
             None,
             "Invalid analysis configuration",
+            identity_manifest=identity_manifest,
         )
 
     try:
-        return _run(Path(metadata_path), Path(counts_path), out, resolved)
+        return _run(
+            Path(metadata_path),
+            Path(counts_path),
+            out,
+            resolved,
+            identity_manifest=identity_manifest,
+        )
     except Exception as exc:
         return _write_error(
             exc,
@@ -273,11 +286,17 @@ def run(
             Path(counts_path),
             resolved,
             "The validator could not complete",
+            identity_manifest=identity_manifest,
         )
 
 
 def _run(
-    metadata_path: Path, counts_path: Path, out: Path, config: AuditConfig
+    metadata_path: Path,
+    counts_path: Path,
+    out: Path,
+    config: AuditConfig,
+    *,
+    identity_manifest: Path | str | None = None,
 ) -> int:
     md = load_metadata(metadata_path)
     counts = load_counts(counts_path)
@@ -942,6 +961,34 @@ def _run(
             observed="Gene ID version suffixes were counted.",
         )
 
+    if identity_manifest is None:
+        result.not_performed(
+            "IDENTITY-001",
+            (
+                "Sample identity verification not performed: no trusted "
+                "identity manifest was supplied, so sample identity remains "
+                "unverified."
+            ),
+            affected="count matrix",
+            status="UNVERIFIED",
+        )
+    elif transposed:
+        result.not_performed(
+            "IDENTITY-001",
+            "Skipped because the count matrix is transposed.",
+            affected="count matrix",
+        )
+    else:
+        _run_rule(
+            result,
+            "IDENTITY-001",
+            check_identity_manifest,
+            counts,
+            Path(identity_manifest),
+            affected="count matrix",
+            observed="Sample identity fingerprints match the trusted manifest.",
+        )
+
     if processed:
         result.not_performed(
             "DATA-TMM-001",
@@ -1008,6 +1055,7 @@ def _run(
         counts_path,
         dataset=dataset,
         config=config,
+        identity_manifest=identity_manifest,
     )
 
     if result.errors:
@@ -1097,6 +1145,13 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         help="MAD threshold for the processed per-sample distribution check (default 3.0).",
     )
+    parser.add_argument(
+        "--identity-manifest",
+        help=(
+            "Trusted genes-by-samples TSV identity manifest built from "
+            "per-sample source values; required to verify sample identity."
+        ),
+    )
     args = parser.parse_args(argv)
     return run(
         Path(args.metadata),
@@ -1110,6 +1165,7 @@ def main(argv: list[str] | None = None) -> int:
         design_type=args.design_type,
         processing_description=args.processing_description,
         outlier_mad=args.outlier_mad,
+        identity_manifest=args.identity_manifest,
     )
 
 

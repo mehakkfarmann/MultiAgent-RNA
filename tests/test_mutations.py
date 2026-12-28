@@ -11,6 +11,7 @@ import pytest
 
 from agent2.cli import run
 from agent2.config import AuditConfig
+from tests._identity_fixture import write_identity_manifest
 
 DONORS = ["D1", "D2", "D3", "D4"]
 CONFIG = AuditConfig(
@@ -77,8 +78,11 @@ def codes_by_severity(report: str) -> dict:
 
 def audit(md, counts, tmp_path, out_name="out"):
     m, c = write(md, counts, tmp_path / "in")
+    manifest = write_identity_manifest(
+        counts, tmp_path / "in" / "identity_manifest.tsv"
+    )
     out = tmp_path / out_name
-    code = run(m, c, out, config=CONFIG)
+    code = run(m, c, out, config=CONFIG, identity_manifest=manifest)
     report = (out / "audit_report.md").read_text(encoding="utf-8")
     return code, codes_by_severity(report), out
 

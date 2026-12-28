@@ -55,11 +55,13 @@ def _finding_revision(
     metadata_sha: str | None,
     counts_sha: str | None,
     config: AuditConfig | None,
+    identity_manifest_sha: str | None,
 ) -> str:
     """Deterministic revision ID for findings (no timestamps or randomness)."""
     payload = {
         "metadata_sha256": metadata_sha,
         "counts_sha256": counts_sha,
+        "identity_manifest_sha256": identity_manifest_sha,
         "ruleset_version": RULESET_VERSION,
         "config": config.to_dict() if config is not None else None,
     }
@@ -76,19 +78,22 @@ def build_audit(
     dataset: dict[str, int] | None = None,
     config: AuditConfig | None = None,
     verdict: str | None = None,
+    identity_manifest: Path | str | None = None,
 ) -> dict[str, Any]:
     """Build the canonical audit record from deterministic results."""
     raw_issues = [issue.to_dict() for issue in result.issues]
     checks = [check.to_dict() for check in result.checks]
     metadata = Path(metadata_path)
     counts = Path(counts_path)
+    manifest = Path(identity_manifest) if identity_manifest is not None else None
     metadata_sha = sha256_file(metadata)
     counts_sha = sha256_file(counts)
+    manifest_sha = sha256_file(manifest) if manifest is not None else None
     decision_model = build_decision_model(
         raw_issues,
         checks,
         config,
-        _finding_revision(metadata_sha, counts_sha, config),
+        _finding_revision(metadata_sha, counts_sha, config, manifest_sha),
     )
     issues = decision_model["enriched_issues"]
     not_performed = [
@@ -148,6 +153,10 @@ def build_audit(
                 "path": str(counts),
                 "sha256": counts_sha,
             },
+            "identity_manifest": {
+                "path": str(manifest) if manifest is not None else None,
+                "sha256": manifest_sha,
+            },
         },
         "environment": _environment(),
         "dataset": dataset or {},
@@ -158,7 +167,7 @@ def build_audit(
         "not_performed": not_performed,
         "finding_revision": decision_model["findings"][0]["revision"]
         if decision_model["findings"]
-        else _finding_revision(metadata_sha, counts_sha, config),
+        else _finding_revision(metadata_sha, counts_sha, config, manifest_sha),
         "spec_severity_vocabulary": decision_model["spec_severity_vocabulary"],
         "task_decision_vocabulary": decision_model["task_decision_vocabulary"],
         "task_decision_labels": decision_model["task_decision_labels"],

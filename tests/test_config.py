@@ -7,6 +7,7 @@ from pathlib import Path
 
 from agent2.cli import run
 from agent2.config import AuditConfig
+from tests._identity_fixture import write_identity_manifest_from_tsv
 
 ROOT = Path(__file__).resolve().parents[1]
 METADATA = ROOT / "data" / "example_clean" / "metadata.tsv"
@@ -30,12 +31,16 @@ def test_missing_mandatory_config_exits_2(tmp_path):
 
 def test_yaml_config_is_loaded_and_recorded(tmp_path):
     out = tmp_path / "out"
+    manifest = write_identity_manifest_from_tsv(
+        COUNTS, tmp_path / "identity_manifest.tsv"
+    )
     assert (
         run(
             METADATA,
             COUNTS,
             out,
             config_path=ROOT / "data" / "example_config.yaml",
+            identity_manifest=manifest,
         )
         == 0
     )
@@ -53,6 +58,9 @@ def test_yaml_config_is_loaded_and_recorded(tmp_path):
 
 def test_cli_style_options_are_accepted(tmp_path):
     out = tmp_path / "out"
+    manifest = write_identity_manifest_from_tsv(
+        COUNTS, tmp_path / "identity_manifest.tsv"
+    )
     assert (
         run(
             METADATA,
@@ -63,6 +71,7 @@ def test_cli_style_options_are_accepted(tmp_path):
             design_variables=["condition"],
             pairing_variable="subject_id",
             design_type="paired",
+            identity_manifest=manifest,
         )
         == 0
     )
