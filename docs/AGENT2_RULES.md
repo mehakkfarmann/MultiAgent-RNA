@@ -470,3 +470,60 @@ exact rule-ID-set test or a directly paired positive/negative case, including:
   is absent and REVIEW when it is present; no skipped check is reported as PASS.
 - Transposed matrix: `FAIL`, one blocking issue `TRANSPOSED_MATRIX`; all
   layout-dependent checks are `NOT_PERFORMED`.
+
+## 11. V13 Step 1a — R bridge and safe formula restriction (2026-12-28)
+
+Ruleset version `1.3.0`; tool version remains `0.1.0`. This section implements
+Step 1a only: Rscript discovery/verification, R and DESeq2 version recording,
+and formula syntax restriction in R before evaluation. Rank, residual df,
+contrast estimability and nested LRT are deliberately not implemented, so V13
+remains `PARTIAL`.
+
+### 11.1 New configuration fields
+
+Both fields are optional and keyword-only on `AuditConfig`:
+
+| Key | Behavior |
+|---|---|
+| `design_formula` | Right-hand-side-only formula string validated in R. When supplied, `DESIGN-MODEL-002` and `DESIGN-MODEL-003` are mandatory analysis prerequisites. |
+| `rscript_path` | Explicit Rscript executable. If absent, discovery tries `RSCRIPT`, then all `PATH` entries; no unverified executable is accepted. |
+
+Existing `design_variables` column checks are unchanged and are never treated as
+a formula. A formula config with a passing Step 1a check remains held for
+`differential_expression` because `DESIGN-MODEL-003` records that the remaining
+V13 model/rank/contrast/LRT checks were not performed. Metadata export decisions
+stay independent through `ANALYSIS_ONLY_RULES`.
+
+### 11.2 New checks
+
+| Rule | Outcome | Behavior |
+|---|---|---|
+| `DESIGN-MODEL-002` | PASS / BLOCK / NOT_PERFORMED | Discovers and verifies Rscript with `--version` and a fixed R helper smoke probe; records R version, platform and DESeq2 version; calls the fixed R helper for formula AST validation before any evaluation. Missing R/Rscript, missing DESeq2 for `deseq2`, helper failure/timeout or unusable metadata reports `NOT_PERFORMED` / `UNVERIFIED` and holds only `differential_expression`. Unsafe syntax (`FORMULA_UNSAFE`), unknown columns (`FORMULA_UNKNOWN_COLUMN`), missing/placeholder values (`FORMULA_MISSING_VALUE`) and non-finite values (`FORMULA_NONFINITE_VALUE`) are blocking findings. |
+| `DESIGN-MODEL-003` | NOT_PERFORMED | Records that V13 is not cleared because rank, residual degrees of freedom, contrast estimability and nested LRT are not implemented in Step 1a. |
+
+The formula text and metadata values travel as hex-encoded request fields in a
+temporary file, never interpolated into R source or a shell command. R parses
+the formula and walks its AST before evaluation; allowed syntax is RHS-only
+`~`, bare symbols matching metadata columns, `+`, `*`, `:`, `0`/`1`/`-1`
+intercept constants. Function calls, `$`, `[[`, `[`, `@`, `::`, `:::`, `.`,
+strings, assignments, braces, control flow, semicolons, arbitrary numeric
+constants, response formulas and unknown symbols are rejected. There is no
+Python formula parser and no Python/NumPy/SciPy/LAPACK model or rank fallback.
+
+The DESeq2 availability probe checks installed package metadata and version via
+`find.package()`/`packageVersion()` rather than loading the full namespace.
+Loading DESeq2 took about 18 s per R process on the reference machine; the
+actual package namespace load/fit belongs to a later V13 step and remains
+unverified here.
+
+### 11.3 Existing tests whose expectations changed
+
+| Test / case | Change | Why |
+|---|---|---|
+| `tests/test_config.py::test_yaml_config_is_loaded_and_recorded` | Exact config dict adds `design_formula: None`, `rscript_path: None`. | New optional config fields are recorded in the audit. |
+| `tests/test_audit_artifact.py::test_clean_run_writes_canonical_audit_json` | Ruleset `1.2.0` -> `1.3.0`. | New rules `DESIGN-MODEL-002` and `DESIGN-MODEL-003` are registered. |
+
+New tests live in `tests/test_v13_step1a_r_bridge.py`; fixtures are generated
+by `scripts/generate_v13_step1a_fixtures.py` into `data/v13_step1a_fixtures/`.
+Fault-present and clean cases are tested for each new check, and mutation checks
+are recorded in the task report.

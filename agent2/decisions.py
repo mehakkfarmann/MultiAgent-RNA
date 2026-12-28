@@ -85,6 +85,9 @@ ANALYSIS_ONLY_RULES = frozenset(
         "DESIGN-REP-002",  # independent units
         "DESIGN-REP-003",  # independent units (positive note)
         "DESIGN-REP-004",  # repeated subject within one condition
+        "DESIGN-MODEL-001",  # verified analysis adapter
+        "DESIGN-MODEL-002",  # R formula restriction / bridge
+        "DESIGN-MODEL-003",  # V13 remaining model-matrix/contrast work
     }
 )
 
@@ -344,6 +347,42 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         CRITICAL,
         "Spec 11.1 Critical and 11.2 step 2/3: a required check could not be "
         "assessed (unverified), so task readiness is held until it can complete.",
+    ),
+    (
+        "FORMULA_UNSAFE",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the requested design formula contains syntax "
+        "outside the safe R AST subset, so the model cannot be evaluated "
+        "without risking code execution in the analysis engine.",
+    ),
+    (
+        "FORMULA_UNKNOWN_COLUMN",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the design formula names a symbol that is not a "
+        "declared metadata column, so the requested model cannot be constructed "
+        "from the supplied data.",
+    ),
+    (
+        "FORMULA_MISSING_VALUE",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: a metadata column referenced by the design formula "
+        "contains a missing or placeholder value, so the model matrix is not "
+        "defined on the supplied observations.",
+    ),
+    (
+        "FORMULA_NONFINITE_VALUE",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: a metadata column referenced by the design formula "
+        "contains a non-finite value, so the requested model cannot be evaluated "
+        "reliably.",
     ),
     # ----------------------------------------------------------- warnings
     (
@@ -661,6 +700,11 @@ def task_specs(config: Any) -> tuple[dict[str, Any], ...]:
         ("A2-012",),
         ("DESIGN-REP-001", "DESIGN-REP-002", "DESIGN-REP-003"),
         ("DESIGN-MODEL-001",),
+        *(
+            (("DESIGN-MODEL-002",), ("DESIGN-MODEL-003",))
+            if getattr(config, "design_formula", None)
+            else ()
+        ),
         ("A2-014",),
         ("A2-015",),
         ("A2-016",),

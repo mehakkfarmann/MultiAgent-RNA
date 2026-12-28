@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import r_bridge
 from .checks import (
     AuditResult,
     add_summary,
@@ -128,6 +129,7 @@ def _write_outputs(
     config: AuditConfig | None,
     verdict: str | None = None,
     identity_manifest: Path | str | None = None,
+    r_environment: dict[str, Any] | None = None,
 ) -> tuple[Path, Path, dict]:
     audit = build_audit(
         result,
@@ -137,6 +139,7 @@ def _write_outputs(
         config=config,
         verdict=verdict,
         identity_manifest=identity_manifest,
+        r_environment=r_environment,
     )
     audit_path = write_audit(audit, out)
     report_path = write_report(audit, out)
@@ -213,6 +216,8 @@ def run(
     design_type: str | None = None,
     processing_description: str | None = None,
     outlier_mad: float | None = None,
+    design_formula: str | None = None,
+    rscript_path: str | None = None,
     identity_manifest: Path | str | None = None,
 ) -> int:
     out = Path(out_dir)
@@ -242,6 +247,8 @@ def run(
                     design_type,
                     processing_description,
                     outlier_mad,
+                    design_formula,
+                    rscript_path,
                 )
             ):
                 raise ConfigError(
@@ -258,6 +265,8 @@ def run(
                 design_type=design_type,
                 processing_description=processing_description,
                 outlier_mad=outlier_mad,
+                design_formula=design_formula,
+                rscript_path=rscript_path,
             )
     except ConfigError as exc:
         return _write_error(
@@ -302,6 +311,7 @@ def _run(
     counts = load_counts(counts_path)
 
     result = AuditResult()
+    r_environment: dict[str, Any] | None = None
 
     if has_verified_adapter(config.analysis_type):
         result.record_check(
@@ -321,6 +331,114 @@ def _run(
                 f"implemented for analysis_type '{config.analysis_type}'."
             ),
             affected="analysis configuration",
+        )
+
+    if config.design_formula is not None:
+        discovery = r_bridge.discover_rscript(config.rscript_path)
+        formula_first_issue = len(result.issues)
+        if not discovery.available:
+            result.not_performed(
+                "DESIGN-MODEL-002",
+                (
+                    "Model check not performed because Rscript is unavailable: "
+                    f"{discovery.error or 'no verified Rscript candidate found.'}"
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        elif (
+            config.analysis_type == "deseq2"
+            and not discovery.deseq2_available
+        ):
+            result.not_performed(
+                "DESIGN-MODEL-002",
+                (
+                    "Model check not performed because the DESeq2 package is "
+                    "not available in the verified R installation at "
+                    f"'{discovery.rscript_path}'."
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        elif len(md) == 0 or len(md.columns) == 0:
+            result.not_performed(
+                "DESIGN-MODEL-002",
+                (
+                    "Model check not performed because the metadata table has "
+                    "no rows or columns whose formula values could be validated."
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        else:
+            validation = r_bridge.validate_formula(
+                config.design_formula,
+                md,
+                discovery,
+            )
+            if validation.status == "ok":
+                deseq2_note = (
+                    f"DESeq2 {discovery.deseq2_version}"
+                    if discovery.deseq2_version
+                    else "DESeq2 not required for this analysis_type"
+                )
+                observed = (
+                    f"Formula passed R AST restriction before evaluation; "
+                    f"{discovery.r_version}; {deseq2_note}."
+                )
+                result.record_check(
+                    "DESIGN-MODEL-002",
+                    formula_first_issue,
+                    affected="analysis configuration",
+                    observed=observed,
+                )
+            elif validation.status == "rejected":
+                result.add(
+                    "blocking",
+                    validation.error_code or "FORMULA_UNSAFE",
+                    validation.message,
+                    (
+                        "Supply a right-hand-side-only formula using declared "
+                        "metadata columns, +, *, :, and 0/1/-1 intercept "
+                        "constants; function calls and other expressions are "
+                        "rejected before evaluation."
+                    ),
+                    affected="analysis configuration",
+                    observed=validation.message,
+                )
+                result.record_check(
+                    "DESIGN-MODEL-002",
+                    formula_first_issue,
+                    affected="analysis configuration",
+                    observed=(
+                        "Formula rejected in R before evaluation: "
+                        f"{validation.message}"
+                    ),
+                )
+            else:
+                discovery.status = "unavailable"
+                discovery.error = (
+                    f"R formula helper failed: {validation.message}"
+                )
+                result.not_performed(
+                    "DESIGN-MODEL-002",
+                    (
+                        "Model check not performed because the R formula "
+                        f"helper failed: {validation.message}"
+                    ),
+                    affected="analysis configuration",
+                    status="UNVERIFIED",
+                )
+        r_environment = discovery.to_dict()
+        result.not_performed(
+            "DESIGN-MODEL-003",
+            (
+                "V13 is not cleared: Step 1a checked R/DESeq2 availability "
+                "and formula syntax only; rank, residual df, contrast "
+                "estimability and nested LRT checks are not implemented."
+            ),
+            affected="analysis configuration",
+            status="UNVERIFIED",
         )
 
     # These checks need resources that count-matrix v1 does not receive.
@@ -1056,6 +1174,7 @@ def _run(
         dataset=dataset,
         config=config,
         identity_manifest=identity_manifest,
+        r_environment=r_environment,
     )
 
     if result.errors:
@@ -1146,6 +1265,17 @@ def main(argv: list[str] | None = None) -> int:
         help="MAD threshold for the processed per-sample distribution check (default 3.0).",
     )
     parser.add_argument(
+        "--design-formula",
+        help=(
+            "Right-hand-side-only design formula validated in R before "
+            "evaluation (for example '~ batch + condition')."
+        ),
+    )
+    parser.add_argument(
+        "--rscript-path",
+        help="Configured Rscript executable path; otherwise RSCRIPT then PATH.",
+    )
+    parser.add_argument(
         "--identity-manifest",
         help=(
             "Trusted genes-by-samples TSV identity manifest built from "
@@ -1165,6 +1295,8 @@ def main(argv: list[str] | None = None) -> int:
         design_type=args.design_type,
         processing_description=args.processing_description,
         outlier_mad=args.outlier_mad,
+        design_formula=args.design_formula,
+        rscript_path=args.rscript_path,
         identity_manifest=args.identity_manifest,
     )
 

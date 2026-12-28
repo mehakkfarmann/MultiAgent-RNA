@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-RULESET_VERSION = "1.2.0"
+RULESET_VERSION = "1.3.0"
 
 # Severity vocabulary used by the audit contract.
 SEVERITIES = ("BLOCK", "WARNING", "REVIEW", "PASS")
@@ -406,6 +406,28 @@ _rule(
     "analysis configuration",
     "analysis_type is supported by an implemented adapter",
 )
+_rule(
+    "DESIGN-MODEL-002",
+    "Design formula is restricted and validated in R before evaluation",
+    "BLOCK",
+    "check_design_formula_r",
+    "analysis configuration",
+    (
+        "Rscript and DESeq2 are verified, and the formula uses only declared "
+        "metadata columns, allowed operators and 0/1/-1 intercept constants"
+    ),
+)
+_rule(
+    "DESIGN-MODEL-003",
+    "V13 model matrix, rank and contrast checks remain not assessed",
+    "REVIEW",
+    "v13_remaining_checks",
+    "analysis configuration",
+    (
+        "rank, residual df, contrast estimability and nested LRT checks are "
+        "implemented and assessed before V13 is cleared"
+    ),
+)
 
 # Checks that cannot run in count-matrix v1 are documented, not hidden.
 _rule(
@@ -474,6 +496,10 @@ CODE_TO_RULE: dict[str, str] = {
     "DESIGN-REP-002": "DESIGN-REP-002",
     "DESIGN-REP-003": "DESIGN-REP-003",
     "DESIGN-REP-004": "DESIGN-REP-004",
+    "FORMULA_UNSAFE": "DESIGN-MODEL-002",
+    "FORMULA_UNKNOWN_COLUMN": "DESIGN-MODEL-002",
+    "FORMULA_MISSING_VALUE": "DESIGN-MODEL-002",
+    "FORMULA_NONFINITE_VALUE": "DESIGN-MODEL-002",
 }
 
 

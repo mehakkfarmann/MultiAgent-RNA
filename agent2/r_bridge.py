@@ -1,0 +1,395 @@
+"""R/DESeq2 discovery and the V13 Step 1a formula-safety bridge.
+
+Formula parsing and AST restriction happen only inside ``r_helper.R``. Python
+sends request data as hexadecimal fields in a temporary text file and invokes
+Rscript with an argument list (never a shell string). No Python fallback parses
+or evaluates formulas, and no rank/contrast/nested-model computation is present
+in this step.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Mapping
+
+import pandas as pd
+
+from .schema import PLACEHOLDER_VALUES
+
+# Arbitrary default timeout, needs review. It is long enough for R startup and
+# loading the DESeq2 namespace on the configured machine, and short enough that
+# a hanging candidate cannot stall the audit indefinitely.
+R_TIMEOUT_SECONDS = 30.0
+
+# Arbitrary helper names; the fixed R helper lives beside this module.
+R_HELPER_PATH = Path(__file__).resolve().with_name("r_helper.R")
+
+
+@dataclass
+class RDiscovery:
+    """Result of finding and verifying one Rscript candidate."""
+
+    status: str = "unavailable"
+    rscript_path: str | None = None
+    r_version: str | None = None
+    r_platform: str | None = None
+    deseq2_available: bool = False
+    deseq2_version: str | None = None
+    attempts: list[dict[str, Any]] = field(default_factory=list)
+    error: str | None = None
+
+    @property
+    def available(self) -> bool:
+        return self.status == "available" and bool(self.rscript_path)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "rscript_path": self.rscript_path,
+            "r_version": self.r_version,
+            "r_platform": self.r_platform,
+            "deseq2_available": self.deseq2_available,
+            "deseq2_version": self.deseq2_version,
+            "attempts": [dict(attempt) for attempt in self.attempts],
+            "error": self.error,
+        }
+
+
+@dataclass(frozen=True)
+class FormulaValidation:
+    """Structured result returned by the R helper for one formula."""
+
+    status: str
+    error_code: str | None
+    symbols: tuple[str, ...] = ()
+    message: str = ""
+
+
+def _encode_hex(value: str) -> str:
+    return str(value).encode("utf-8").hex()
+
+
+def _decode_hex(value: str | None) -> str:
+    if not value:
+        return ""
+    try:
+        return bytes.fromhex(value).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ValueError(f"Invalid hexadecimal response field: {exc}") from exc
+
+
+def _parse_response(path: Path) -> dict[str, str]:
+    response: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        if "=" not in line:
+            raise ValueError("Malformed helper response line")
+        key, value = line.split("=", 1)
+        if key in response:
+            raise ValueError(f"Duplicate helper response key: {key}")
+        response[key] = value
+    return response
+
+
+def _write_request(path: Path, fields: Mapping[str, Any]) -> None:
+    lines = [f"{key}={value}" for key, value in fields.items()]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def invoke_helper(
+    rscript_path: str | Path,
+    fields: Mapping[str, Any],
+    *,
+    timeout: float | None = None,
+) -> tuple[dict[str, str] | None, str | None]:
+    """Run the fixed R helper with a request file and return its response.
+
+    The Rscript candidate is invoked directly with an argument list; no shell
+    is used and no user-controlled text is placed in the R source or command.
+    """
+    timeout_value = R_TIMEOUT_SECONDS if timeout is None else timeout
+    if not R_HELPER_PATH.is_file():
+        return None, f"R helper script is missing: {R_HELPER_PATH}"
+    try:
+        with tempfile.TemporaryDirectory(prefix="agent2_r_") as temp_dir:
+            request_path = Path(temp_dir) / "request.txt"
+            response_path = Path(temp_dir) / "response.txt"
+            _write_request(request_path, fields)
+            command = [
+                str(rscript_path),
+                "--vanilla",
+                str(R_HELPER_PATH),
+                str(request_path),
+                str(response_path),
+            ]
+            try:
+                completed = subprocess.run(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout_value,
+                )
+            except subprocess.TimeoutExpired:
+                return (
+                    None,
+                    f"R helper timed out after {timeout_value} seconds",
+                )
+            except OSError as exc:
+                return None, f"R helper could not start: {exc}"
+            if response_path.is_file():
+                try:
+                    response = _parse_response(response_path)
+                except (OSError, ValueError) as exc:
+                    return None, f"R helper response was malformed: {exc}"
+                return response, None
+            detail = (completed.stderr or completed.stdout or "").strip()
+            if len(detail) > 400:
+                detail = detail[:400] + "..."
+            if completed.returncode != 0:
+                suffix = f": {detail}" if detail else ""
+                return (
+                    None,
+                    f"R helper failed with exit code {completed.returncode}{suffix}",
+                )
+            return None, "R helper produced no response file"
+    except OSError as exc:
+        return None, f"R helper request could not be written: {exc}"
+
+
+def _path_rscript_candidates() -> list[str]:
+    """Return every Rscript executable resolved from PATH entries in order."""
+    results: list[str] = []
+    seen: set[str] = set()
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry:
+            continue
+        found = shutil.which("Rscript", path=entry)
+        if not found:
+            continue
+        key = os.path.normcase(os.path.abspath(found))
+        if key in seen:
+            continue
+        seen.add(key)
+        results.append(str(Path(found)))
+    return results
+
+
+def _probe_candidate(
+    candidate: str,
+    *,
+    timeout: float,
+) -> tuple[dict[str, str] | None, str | None]:
+    """Verify a candidate with --version and a real helper smoke test."""
+    path = Path(candidate)
+    if not path.is_file():
+        return None, f"Rscript candidate does not exist: {candidate}"
+    try:
+        completed = subprocess.run(
+            [candidate, "--version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return None, f"Rscript --version timed out after {timeout} seconds"
+    except OSError as exc:
+        return None, f"Rscript --version could not start: {exc}"
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        if len(detail) > 300:
+            detail = detail[:300] + "..."
+        suffix = f": {detail}" if detail else ""
+        return (
+            None,
+            f"Rscript --version failed with exit code {completed.returncode}{suffix}",
+        )
+
+    response, error = invoke_helper(
+        candidate,
+        {"action": "probe"},
+        timeout=timeout,
+    )
+    if error is not None:
+        return None, f"R helper smoke test failed: {error}"
+    if not response or response.get("status") != "ok":
+        detail = "missing response" if not response else response.get("error_code", "")
+        return None, f"R helper smoke test failed: {detail}"
+    if response.get("smoke_ok") != "true":
+        return None, "R helper smoke test failed: smoke check was not true"
+    try:
+        r_version = _decode_hex(response.get("r_version_hex"))
+        r_platform = _decode_hex(response.get("r_platform_hex"))
+        deseq2_available = response.get("deseq2_available") == "true"
+        deseq2_version = _decode_hex(response.get("deseq2_version_hex"))
+    except ValueError as exc:
+        return None, f"R helper smoke test failed: {exc}"
+    if not r_version:
+        return None, "R helper smoke test failed: R version was not reported"
+    return (
+        {
+            "r_version": r_version,
+            "r_platform": r_platform,
+            "deseq2_available": "true" if deseq2_available else "false",
+            "deseq2_version": deseq2_version,
+        },
+        None,
+    )
+
+
+def discover_rscript(configured_path: str | Path | None = None) -> RDiscovery:
+    """Find and verify Rscript: configured path, RSCRIPT env, then PATH.
+
+    Every candidate must run ``--version`` and the fixed R helper smoke probe.
+    Existing files that fail either check are recorded as failed attempts and
+    never accepted. There is no Python fallback.
+    """
+    discovery = RDiscovery()
+    candidates: list[tuple[str, str]] = []
+
+    if configured_path is not None and str(configured_path).strip():
+        candidates.append(("configured", str(Path(configured_path))))
+
+    env_path = os.environ.get("RSCRIPT")
+    if env_path and env_path.strip():
+        candidates.append(("RSCRIPT", str(Path(env_path))))
+
+    for path_candidate in _path_rscript_candidates():
+        candidates.append(("PATH", path_candidate))
+
+    if not candidates:
+        discovery.error = (
+            "No Rscript candidate was found after checking the configured path, "
+            "the RSCRIPT environment variable, and PATH."
+        )
+        return discovery
+
+    for source, candidate in candidates:
+        attempt: dict[str, Any] = {
+            "source": source,
+            "path": candidate,
+            "ok": False,
+            "error": "",
+        }
+        probe, error = _probe_candidate(
+            candidate, timeout=R_TIMEOUT_SECONDS
+        )
+        if probe is not None:
+            attempt["ok"] = True
+            attempt["error"] = ""
+            discovery.attempts.append(attempt)
+            discovery.status = "available"
+            discovery.rscript_path = candidate
+            discovery.r_version = probe["r_version"]
+            discovery.r_platform = probe["r_platform"]
+            discovery.deseq2_available = probe["deseq2_available"] == "true"
+            discovery.deseq2_version = probe["deseq2_version"] or None
+            discovery.error = None
+            return discovery
+        attempt["error"] = error or "unknown Rscript verification failure"
+        discovery.attempts.append(attempt)
+
+    last_error = discovery.attempts[-1]["error"] if discovery.attempts else ""
+    discovery.status = "unavailable"
+    discovery.error = f"No usable Rscript candidate: {last_error}"
+    return discovery
+
+
+def validate_formula(
+    formula: str,
+    metadata: pd.DataFrame,
+    discovery: RDiscovery,
+) -> FormulaValidation:
+    """Ask the R helper to parse/restrict/validate a formula before evaluation.
+
+    Metadata values and the formula travel as hex-encoded request fields. The
+    R helper parses the formula text and walks the AST before any evaluation;
+    this Python function never parses or evaluates the formula.
+    """
+    if not discovery.available or not discovery.rscript_path:
+        return FormulaValidation(
+            status="error",
+            error_code="R_BRIDGE_UNAVAILABLE",
+            message=discovery.error or "Rscript is not available",
+        )
+
+    columns = [str(column) for column in metadata.columns]
+    fields: dict[str, Any] = {
+        "action": "validate_formula",
+        "formula_hex": _encode_hex(formula),
+        "n_columns": len(columns),
+        "n_rows": len(metadata),
+        "n_placeholders": len(PLACEHOLDER_VALUES),
+    }
+    encoded_placeholders = sorted(
+        placeholder.casefold() for placeholder in PLACEHOLDER_VALUES
+    )
+    for index, placeholder in enumerate(encoded_placeholders):
+        fields[f"placeholder_{index}_hex"] = _encode_hex(placeholder)
+    for column_index, column in enumerate(columns):
+        fields[f"column_{column_index}_name_hex"] = _encode_hex(column)
+        series = metadata.iloc[:, column_index]
+        for row_index, value in enumerate(series.tolist()):
+            text = "" if pd.isna(value) else str(value)
+            fields[f"column_{column_index}_row_{row_index}_hex"] = _encode_hex(
+                text
+            )
+
+    response, error = invoke_helper(discovery.rscript_path, fields)
+    if error is not None:
+        return FormulaValidation(
+            status="error",
+            error_code="R_HELPER_FAILURE",
+            message=error,
+        )
+    if response is None:
+        return FormulaValidation(
+            status="error",
+            error_code="R_HELPER_FAILURE",
+            message="R helper returned no response",
+        )
+    try:
+        status = response.get("status", "error")
+        error_code = response.get("error_code") or None
+        message = _decode_hex(response.get("message_hex"))
+        symbols_hex = response.get("symbols_hex", "")
+        symbols = tuple(
+            _decode_hex(part)
+            for part in symbols_hex.split(",")
+            if part
+        )
+    except ValueError as exc:
+        return FormulaValidation(
+            status="error",
+            error_code="R_HELPER_RESPONSE_INVALID",
+            message=str(exc),
+        )
+    if status == "ok":
+        return FormulaValidation(
+            status="ok",
+            error_code=None,
+            symbols=symbols,
+            message="",
+        )
+    if status == "rejected":
+        return FormulaValidation(
+            status="rejected",
+            error_code=error_code or "FORMULA_UNSAFE",
+            symbols=symbols,
+            message=message or "Formula was rejected by the R helper.",
+        )
+    return FormulaValidation(
+        status="error",
+        error_code=error_code or "R_HELPER_FAILURE",
+        symbols=symbols,
+        message=message or "R helper returned an error response.",
+    )

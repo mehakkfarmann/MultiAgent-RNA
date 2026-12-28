@@ -56,6 +56,8 @@ class AuditConfig:
     outlier_mad: float = 3.0
     # Keyword-only so older positional calls cannot silently set the wrong field.
     design_type: str = field(kw_only=True)
+    design_formula: str | None = field(default=None, kw_only=True)
+    rscript_path: str | None = field(default=None, kw_only=True)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -66,6 +68,8 @@ class AuditConfig:
             "pairing_variable": self.pairing_variable,
             "processing_description": self.processing_description,
             "outlier_mad": self.outlier_mad,
+            "design_formula": self.design_formula,
+            "rscript_path": self.rscript_path,
         }
 
 
@@ -164,6 +168,20 @@ def validate_config(config: AuditConfig) -> AuditConfig:
         raise _config_error("outlier_mad must be a positive number.")
     if config.outlier_mad <= 0:
         raise _config_error("outlier_mad must be greater than zero.")
+    if config.design_formula is not None and (
+        not isinstance(config.design_formula, str)
+        or not config.design_formula.strip()
+    ):
+        raise _config_error(
+            "design_formula must be a non-empty string when supplied."
+        )
+    if config.rscript_path is not None and (
+        not isinstance(config.rscript_path, str)
+        or not config.rscript_path.strip()
+    ):
+        raise _config_error(
+            "rscript_path must be a non-empty path or command when supplied."
+        )
     return config
 
 
@@ -177,6 +195,8 @@ def resolve_config(
     design_type: str | None = None,
     processing_description: str | None = None,
     outlier_mad: float | None = None,
+    design_formula: str | None = None,
+    rscript_path: str | None = None,
 ) -> AuditConfig:
     """Merge a YAML file with CLI overrides and validate the result.
 
@@ -221,6 +241,16 @@ def resolve_config(
         outlier_mad
         if outlier_mad is not None
         else file_values.get("outlier_mad", 3.0)
+    )
+    chosen_formula = (
+        design_formula
+        if design_formula is not None
+        else file_values.get("design_formula")
+    )
+    chosen_rscript = (
+        rscript_path
+        if rscript_path is not None
+        else file_values.get("rscript_path")
     )
 
     missing = [
@@ -278,6 +308,11 @@ def resolve_config(
         if isinstance(chosen_description, str) and chosen_description.strip()
         else None
     )
+    if isinstance(chosen_formula, str):
+        chosen_formula = chosen_formula.strip()
+    if isinstance(chosen_rscript, str):
+        stripped_rscript = chosen_rscript.strip()
+        chosen_rscript = str(Path(stripped_rscript)) if stripped_rscript else ""
 
     return validate_config(
         AuditConfig(
@@ -288,6 +323,8 @@ def resolve_config(
             processing_description=chosen_description,
             outlier_mad=chosen_outlier_mad,
             design_type=chosen_design_type.strip(),
+            design_formula=chosen_formula,
+            rscript_path=chosen_rscript,
         )
     )
 
@@ -301,5 +338,6 @@ def config_help() -> str:
         + "}, --design-variable NAME (repeatable), --design-type {"
         + "|".join(DESIGN_TYPES)
         + "}, or --config audit.yaml. Optional: --pairing-variable NAME, "
-        "--processing-description TEXT, --outlier-mad NUMBER (default 3.0)."
+        "--processing-description TEXT, --outlier-mad NUMBER (default 3.0), "
+        "--design-formula FORMULA, --rscript-path PATH."
     )

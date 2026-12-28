@@ -53,6 +53,8 @@ def test_yaml_config_is_loaded_and_recorded(tmp_path):
         "pairing_variable": "subject_id",
         "processing_description": None,
         "outlier_mad": 3.0,
+        "design_formula": None,
+        "rscript_path": None,
     }
 
 

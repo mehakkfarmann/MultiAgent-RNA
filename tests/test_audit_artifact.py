@@ -57,7 +57,7 @@ def test_clean_run_writes_canonical_audit_json(tmp_path):
 
     audit = _load(tmp_path)
     assert audit["verdict"] == "PASS"
-    assert audit["ruleset_version"] == "1.2.0"
+    assert audit["ruleset_version"] == "1.3.0"
     assert audit["config"]["analysis_type"] == "deseq2"
     assert audit["config"]["input_data_type"] == "raw_counts"
     assert audit["config"]["design_variables"] == ["condition", "batch"]

@@ -79,6 +79,7 @@ def build_audit(
     config: AuditConfig | None = None,
     verdict: str | None = None,
     identity_manifest: Path | str | None = None,
+    r_environment: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the canonical audit record from deterministic results."""
     raw_issues = [issue.to_dict() for issue in result.issues]
@@ -159,6 +160,7 @@ def build_audit(
             },
         },
         "environment": _environment(),
+        "r_environment": r_environment,
         "dataset": dataset or {},
         "summary": summary,
         "rules": rule_dicts(),
@@ -260,6 +262,8 @@ def render_markdown(audit: dict[str, Any]) -> str:
             f"- Design type: {config.get('design_type', 'unknown')}",
             f"- Design variables: {', '.join(config['design_variables']) or 'none'}",
             f"- Pairing variable: {config['pairing_variable'] or 'none'}",
+            f"- Design formula: {config.get('design_formula') or 'none'}",
+            f"- Rscript path: {config.get('rscript_path') or 'auto-discover'}",
             f"- Processing description: {description}",
             (
                 f"- Outlier threshold: {outlier_mad:g} MADs "
@@ -269,6 +273,20 @@ def render_markdown(audit: dict[str, Any]) -> str:
         ]
     else:
         lines += ["- Configuration was not available for this run.", ""]
+    r_environment = audit.get("r_environment")
+    if r_environment is not None:
+        lines += [
+            "## R Environment",
+            "",
+            f"- Status: {r_environment.get('status', 'unknown')}",
+            f"- Rscript path: {r_environment.get('rscript_path') or 'none'}",
+            f"- R version: {r_environment.get('r_version') or 'unknown'}",
+            (
+                "- DESeq2 version: "
+                + (r_environment.get("deseq2_version") or "not available")
+            ),
+            "",
+        ]
     lines += [
         "## Dataset Overview",
         "",
