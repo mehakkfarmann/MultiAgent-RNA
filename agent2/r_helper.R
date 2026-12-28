@@ -70,14 +70,18 @@ read_request <- function(path) {
 }
 
 deseq2_info <- function() {
-  # Check installed package metadata/version without loading the full DESeq2
-  # namespace. Loading DESeq2 costs ~18 s per R process on the reference
-  # machine, which would make every discovery probe impractical.
-  pkg_path <- tryCatch(
-    find.package("DESeq2", quiet = TRUE),
-    error = function(e) character(0)
+  # The discovery probe must verify that the DESeq2 namespace actually loads.
+  # find.package() only checks that a package directory exists, so an
+  # unloadable package would be misreported as available. requireNamespace()
+  # costs ~13-19 s per R process on the reference machine; the Python bridge
+  # uses a justified 60 s timeout for the probe.
+  available <- tryCatch(
+    suppressWarnings(
+      suppressMessages(requireNamespace("DESeq2", quietly = TRUE))
+    ),
+    error = function(e) FALSE
   )
-  available <- length(pkg_path) > 0L && nzchar(pkg_path[[1L]])
+  available <- isTRUE(available)
   version <- ""
   if (available) {
     version <- tryCatch(
@@ -433,14 +437,19 @@ main <- function() {
     {
       req <- read_request(request_path)
       action <- if (is.null(req$action)) "" else req$action
-      info <- deseq2_info()
-      base_fields <- list(
+      runtime_fields <- list(
         r_version_hex = hex_encode(R.version.string),
-        r_platform_hex = hex_encode(R.version$platform),
-        deseq2_available = if (isTRUE(info$available)) "true" else "false",
-        deseq2_version_hex = hex_encode(info$version)
+        r_platform_hex = hex_encode(R.version$platform)
       )
       if (identical(action, "probe")) {
+        info <- deseq2_info()
+        base_fields <- c(
+          runtime_fields,
+          list(
+            deseq2_available = if (isTRUE(info$available)) "true" else "false",
+            deseq2_version_hex = hex_encode(info$version)
+          )
+        )
         if (!identical(1L + 1L, 2L)) {
           stop("smoke arithmetic check failed")
         }
@@ -454,6 +463,10 @@ main <- function() {
       if (!identical(action, "validate_formula")) {
         stop("unsupported action")
       }
+      base_fields <- c(
+        runtime_fields,
+        list(deseq2_available = "not_checked", deseq2_version_hex = "")
+      )
       validation <- validate_formula_request(req)
       if (identical(validation$status, "ok")) {
         fields <- c(

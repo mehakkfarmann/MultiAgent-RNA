@@ -42,7 +42,7 @@ def test_yaml_config_is_loaded_and_recorded(tmp_path):
             config_path=ROOT / "data" / "example_config.yaml",
             identity_manifest=manifest,
         )
-        == 0
+        == 1
     )
     audit = _audit(out)
     assert audit["config"] == {
@@ -75,7 +75,7 @@ def test_cli_style_options_are_accepted(tmp_path):
             design_type="paired",
             identity_manifest=manifest,
         )
-        == 0
+        == 1
     )
     audit = _audit(out)
     assert audit["config"]["design_variables"] == ["condition"]

@@ -19,6 +19,14 @@ CONFIG = AuditConfig(
     pairing_variable="subject_id",
     design_type="paired",
 )
+PROCESSED_CONFIG = AuditConfig(
+    analysis_type="limma_processed",
+    input_data_type="log2_expression",
+    design_variables=("condition", "batch"),
+    pairing_variable="subject_id",
+    design_type="paired",
+    processing_description="log2(TPM+1) from salmon quant",
+)
 LAYOUT_DEPENDENT_CHECKS = (
     "A2-014",
     "A2-016",
@@ -58,6 +66,16 @@ def counts_for(md: pd.DataFrame) -> pd.DataFrame:
     data = {"gene_id": [f"ENSG0000000{i}.1" for i in range(5)]}
     for k, sample_id in enumerate(md["sample_id"]):
         data[sample_id] = [str(100 + 10 * k + gene) for gene in range(5)]
+    return pd.DataFrame(data)
+
+
+def processed_counts_for(md: pd.DataFrame) -> pd.DataFrame:
+    data = {"gene_id": [f"ENSG0000000{i}.1" for i in range(6)]}
+    for k, sample_id in enumerate(md["sample_id"]):
+        data[sample_id] = [
+            str(-2.0 if gene == 0 else 4.0 + 0.2 * gene + 0.01 * k)
+            for gene in range(6)
+        ]
     return pd.DataFrame(data)
 
 
@@ -116,7 +134,7 @@ def test_review_findings_render_between_warnings_and_info(tmp_path):
     md.loc[0, "strandedness"] = "unknown"  # ensure a Warnings heading exists
     code, audit, report = run_case(md, counts_for(md), tmp_path)
 
-    assert code == 0
+    assert code == 1
     headings = codes_by_heading(report)
     assert headings["review"] == {"META-NA-001", "DATA-INPUT-001"}
     assert "META-NA-001" not in headings["info"]
@@ -132,7 +150,7 @@ def test_recommended_empty_is_not_duplicated_for_meta_na_columns(tmp_path):
     md["tissue"] = ""
     code, audit, _ = run_case(md, counts_for(md), tmp_path)
 
-    assert code == 0
+    assert code == 1
     codes = [issue["code"] for issue in audit["issues"]]
     assert "META-NA-001" in codes
     assert "RECOMMENDED_EMPTY" not in codes
@@ -147,7 +165,9 @@ def test_recommended_empty_is_not_duplicated_for_meta_na_columns(tmp_path):
 
 def test_cli_and_artifacts_use_pass_and_fail(tmp_path, capsys):
     md = base_metadata()
-    counts = counts_for(md)
+    # deseq2 without design_formula can no longer exit 0, so the PASS branch
+    # uses clean processed limma_processed input (which has no formula gate).
+    counts = processed_counts_for(md)
 
     metadata_path, counts_path = write(md, counts, tmp_path / "pass")
     manifest = write_identity_manifest(
@@ -158,7 +178,7 @@ def test_cli_and_artifacts_use_pass_and_fail(tmp_path, capsys):
             metadata_path,
             counts_path,
             tmp_path / "pass_out",
-            config=CONFIG,
+            config=PROCESSED_CONFIG,
             identity_manifest=manifest,
         )
         == 0
@@ -181,7 +201,7 @@ def test_cli_and_artifacts_use_pass_and_fail(tmp_path, capsys):
             metadata_path,
             counts_path,
             tmp_path / "fail_out",
-            config=CONFIG,
+            config=PROCESSED_CONFIG,
             identity_manifest=manifest,
         )
         == 1

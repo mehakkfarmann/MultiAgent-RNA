@@ -21,10 +21,12 @@ import pandas as pd
 
 from .schema import PLACEHOLDER_VALUES
 
-# Arbitrary default timeout, needs review. It is long enough for R startup and
-# loading the DESeq2 namespace on the configured machine, and short enough that
-# a hanging candidate cannot stall the audit indefinitely.
-R_TIMEOUT_SECONDS = 30.0
+# 60 s timeout. Source: measured on the reference machine (2026-12-28,
+# R 4.5.3, DESeq2 1.50.2), where requireNamespace("DESeq2", quietly=TRUE) in a
+# fresh Rscript process took 12.6-18.6 s, plus ~1-2 s for R startup. 60 s gives
+# about 3x headroom over the slowest measured load for cold disk/antivirus
+# overhead while still bounding a hung candidate or helper.
+R_TIMEOUT_SECONDS = 60.0
 
 # Arbitrary helper names; the fixed R helper lives beside this module.
 R_HELPER_PATH = Path(__file__).resolve().with_name("r_helper.R")

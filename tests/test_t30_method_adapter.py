@@ -78,11 +78,19 @@ def test_supported_analysis_type_clean_control_proceeds(tmp_path):
         identity_manifest=manifest,
     )
     audit = json.loads((out / "audit.json").read_text(encoding="utf-8"))
+    tasks = _tasks(audit)
 
-    assert code == 0
-    assert audit["release_decision"]["decision"] == "PROCEED"
-    assert all(
-        task["decision"] == "PROCEED" for task in audit["task_decisions"]
+    # The adapter is supported (DESIGN-MODEL-001 PASS), but deseq2 without
+    # design_formula holds differential_expression via DESIGN-MODEL-003.
+    assert code == 1
+    assert audit["release_decision"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert any(
+        "DESIGN-MODEL-003" in item["rule_ids"]
+        for item in tasks["differential_expression"][
+            "unassessed_mandatory_prerequisites"
+        ]
     )
     adapter_checks = [
         check
@@ -90,7 +98,7 @@ def test_supported_analysis_type_clean_control_proceeds(tmp_path):
         if check["rule_id"] == "DESIGN-MODEL-001"
     ]
     assert adapter_checks and adapter_checks[0]["outcome"] == "PASS"
-    assert (out / "metadata_clean.tsv").exists()
+    assert not (out / "metadata_clean.tsv").exists()
 
 
 def test_suppressed_model_check_holds_fit_and_preserves_export():

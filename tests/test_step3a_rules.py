@@ -181,7 +181,7 @@ def test_unpaired_with_pairing_variable_reviews(tmp_path):
     config = paired_config(design_type="unpaired")
     code, audit, _, _ = run_case(md, raw_counts_for(md), tmp_path, config)
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE | {"DESIGN-PAIR-002"}
     issue = issues_for(audit, "DESIGN-PAIR-002")[0]
     assert issue["severity"] == "REVIEW"
@@ -277,7 +277,7 @@ def test_design_pair_001_two_complete_pairs_warns(tmp_path):
         md, raw_counts_for(md), tmp_path, paired_config()
     )
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE - {"DESIGN-REP-003"} | {
         "A2-011",
         "DESIGN-REP-002",
@@ -297,7 +297,7 @@ def test_design_pair_001_three_complete_pairs_passes(tmp_path):
         md, raw_counts_for(md), tmp_path, paired_config()
     )
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE
     assert not issues_for(audit, "DESIGN-PAIR-001")
     assert checks_for(audit, "DESIGN-PAIR-001")[0]["outcome"] == "PASS"
@@ -313,7 +313,7 @@ def test_paired_design_rep_counts_only_complete_pairs(tmp_path):
         md, raw_counts_for(md), tmp_path, paired_config()
     )
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE | {"DESIGN-PAIR-001"}
     review = [
         issue
@@ -323,10 +323,11 @@ def test_paired_design_rep_counts_only_complete_pairs(tmp_path):
     assert review and "D4" in review[0]["message"]
     rep = issues_for(audit, "DESIGN-REP-003")
     assert rep and all("3 independent units" in issue["message"] for issue in rep)
-    # Incomplete subjects are reported, never removed from the clean metadata.
-    clean = pd.read_csv(out / "metadata_clean.tsv", sep="\t")
-    assert len(clean) == len(md) == 7
-    assert "D4" in set(clean["subject_id"])
+    # Missing design_formula holds differential_expression and withholds the
+    # export, but every input row (including incomplete D4) remains reported.
+    assert not (out / "metadata_clean.tsv").exists()
+    assert audit["dataset"]["metadata_rows"] == len(md) == 7
+    assert "Do not remove subjects" in review[0]["suggestion"]
 
 
 def test_three_complete_pairs_review_two_incomplete_subjects(tmp_path):
@@ -344,7 +345,7 @@ def test_three_complete_pairs_review_two_incomplete_subjects(tmp_path):
         md, raw_counts_for(md), tmp_path, paired_config()
     )
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE | {"DESIGN-PAIR-001"}
     review = [
         issue
@@ -357,9 +358,9 @@ def test_three_complete_pairs_review_two_incomplete_subjects(tmp_path):
     assert "D5" in review[0]["message"]
     assert checks_for(audit, "DESIGN-PAIR-001")[0]["outcome"] == "REVIEW"
 
-    clean = pd.read_csv(out / "metadata_clean.tsv", sep="\t")
-    assert len(clean) == len(md) == 8
-    assert {"D4", "D5"} <= set(clean["subject_id"])
+    assert not (out / "metadata_clean.tsv").exists()
+    assert audit["dataset"]["metadata_rows"] == len(md) == 8
+    assert "Do not remove subjects" in review[0]["suggestion"]
 
 
 # ---------------------------------------------------------- PROCESSING-001
@@ -576,7 +577,7 @@ def test_data_sizefactor_001_exact_rule_set(tmp_path):
         counts.loc[gene_index, sample_id] = "0"
     code, audit, _, _ = run_case(md, counts, tmp_path, paired_config())
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE | {"DATA-SIZEFACTOR-001"}
     issue = issues_for(audit, "DATA-SIZEFACTOR-001")[0]
     assert issue["code"] == "SIZE_FACTOR_ESTIMABILITY"
@@ -590,7 +591,7 @@ def test_data_tmm_001_is_explicitly_not_performed(tmp_path):
         md, raw_counts_for(md), tmp_path, paired_config()
     )
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE
     check = checks_for(audit, "DATA-TMM-001")[0]
     assert check["outcome"] == "NOT_PERFORMED"

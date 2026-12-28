@@ -52,11 +52,12 @@ def test_clean_run_writes_canonical_audit_json(tmp_path):
             config=CONFIG,
             identity_manifest=manifest,
         )
-        == 0
+        == 1
     )
 
     audit = _load(tmp_path)
-    assert audit["verdict"] == "PASS"
+    assert audit["verdict"] == "FAIL"
+    assert audit["release_decision"]["held_tasks"] == ["differential_expression"]
     assert audit["ruleset_version"] == "1.3.0"
     assert audit["config"]["analysis_type"] == "deseq2"
     assert audit["config"]["input_data_type"] == "raw_counts"
@@ -99,9 +100,10 @@ def test_clean_run_writes_canonical_audit_json(tmp_path):
         "DATA-DIST-001",
         "DATA-MISS-001",
         "PROCESSING-001",
+        "DESIGN-MODEL-003",
     }
     assert audit["summary"]["checks_passed"] == len(passed)
-    assert audit["summary"]["not_performed"] == 6
+    assert audit["summary"]["not_performed"] == 7
     assert audit["summary"]["info"] == 4
     # DATA-GENEID-001 adds a REVIEW for the versioned example_clean gene IDs.
     assert audit["summary"]["reviews"] == 2

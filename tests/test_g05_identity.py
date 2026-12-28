@@ -91,23 +91,29 @@ def _replace_tsv_cell(
 def test_clean_manifest_match_verifies_identity_and_passes(tmp_path):
     code, audit, out = _run(tmp_path)
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
-    assert audit["release_decision"]["decision"] == "PROCEED"
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
+    assert audit["release_decision"]["decision"] == "HOLD"
     check = _check(audit)
     assert check["outcome"] == "PASS"
     assert not _findings(audit, MISMATCH_CODE)
     assert not _findings(audit, INVALID_CODE)
     tasks = _tasks(audit)
     assert tasks["metadata_export"]["decision"] == "PROCEED"
-    assert tasks["differential_expression"]["decision"] == "PROCEED"
-    assert (out / "metadata_clean.tsv").exists()
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert any(
+        "DESIGN-MODEL-003" in item["rule_ids"]
+        for item in tasks["differential_expression"][
+            "unassessed_mandatory_prerequisites"
+        ]
+    )
+    assert not (out / "metadata_clean.tsv").exists()
 
 
 def test_identity_manifest_path_and_sha256_are_recorded_in_audit(tmp_path):
     code, audit, _ = _run(tmp_path)
 
-    assert code == 0
+    assert code == 1
     assert audit["inputs"]["identity_manifest"] == {
         "path": str(MANIFEST),
         "sha256": _sha256(MANIFEST),
@@ -182,8 +188,8 @@ def test_exact_numeric_equality_ignores_trailing_zero_without_rounding(
 
     code, audit, _ = _run(tmp_path, counts=counts, manifest=manifest)
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
     assert _check(audit)["outcome"] == "PASS"
     assert not _findings(audit, MISMATCH_CODE)
 
@@ -291,8 +297,8 @@ def test_reordered_gene_rows_match_manifest_in_both_files(tmp_path):
     code, audit, _ = _run(
         tmp_path, counts=reordered, out_name="matrix_reordered"
     )
-    assert code == 0
-    assert audit["verdict"] == "PASS"
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
     assert not _findings(audit, MISMATCH_CODE)
 
     lines = MANIFEST.read_text(encoding="utf-8").splitlines()
@@ -306,8 +312,8 @@ def test_reordered_gene_rows_match_manifest_in_both_files(tmp_path):
         manifest=reversed_manifest,
         out_name="manifest_reordered",
     )
-    assert code == 0
-    assert audit["verdict"] == "PASS"
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
     assert not _findings(audit, MISMATCH_CODE)
 
 
@@ -320,8 +326,8 @@ def test_intact_columns_moved_with_metadata_rows_match_manifest(tmp_path):
         counts=moved_counts,
     )
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
     check = _check(audit)
     assert check["outcome"] == "PASS"
     assert not _findings(audit, MISMATCH_CODE)
@@ -419,11 +425,14 @@ def test_cli_identity_manifest_option_clean_and_swapped(tmp_path):
         encoding="utf-8",
         timeout=120,
     )
-    assert clean.returncode == 0, clean.stdout + clean.stderr
+    assert clean.returncode == 1, clean.stdout + clean.stderr
     clean_audit = json.loads(
         (clean_out / "audit.json").read_text(encoding="utf-8")
     )
-    assert clean_audit["verdict"] == "PASS"
+    assert clean_audit["verdict"] == "FAIL"
+    assert clean_audit["release_decision"]["held_tasks"] == [
+        "differential_expression"
+    ]
 
     swapped_out = tmp_path / "cli_swapped"
     swapped = subprocess.run(

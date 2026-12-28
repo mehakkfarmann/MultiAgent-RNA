@@ -440,6 +440,19 @@ def _run(
             affected="analysis configuration",
             status="UNVERIFIED",
         )
+    elif config.analysis_type == "deseq2":
+        result.not_performed(
+            "DESIGN-MODEL-003",
+            (
+                "V13 is not cleared: design_formula is required for deseq2 "
+                "analysis and was not supplied. Supply design_formula in the "
+                "configuration; the validator will not guess a formula. Rank, "
+                "residual df, contrast estimability and nested LRT checks are "
+                "also not implemented."
+            ),
+            affected="analysis configuration",
+            status="UNVERIFIED",
+        )
 
     # These checks need resources that count-matrix v1 does not receive.
     result.not_performed(

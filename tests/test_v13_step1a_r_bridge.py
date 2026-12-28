@@ -348,7 +348,14 @@ def test_candidate_failing_version_check_is_rejected_even_if_helper_runs(
     assert _check(audit, RULE)["outcome"] == "PASS"
 
 
-def test_existing_executable_that_fails_helper_smoke_is_not_accepted(tmp_path):
+def test_existing_executable_that_fails_helper_smoke_is_not_accepted(
+    tmp_path, monkeypatch
+):
+    # Isolate discovery: no RSCRIPT/PATH candidate may rescue the bad path.
+    empty_path = tmp_path / "empty_path"
+    empty_path.mkdir()
+    monkeypatch.delenv("RSCRIPT", raising=False)
+    monkeypatch.setenv("PATH", str(empty_path))
     # sys.executable answers --version successfully but cannot run the R helper.
     code, audit, out = _run_case(tmp_path, rscript_path=sys.executable)
     env = audit["r_environment"]
@@ -403,6 +410,11 @@ def test_helper_failure_is_not_performed_and_holds_only_expression(
             "exit /b 9"
         ),
     )
+    # Isolate discovery: no RSCRIPT/PATH candidate may rescue the bad helper.
+    empty_path = tmp_path / "empty_path"
+    empty_path.mkdir()
+    monkeypatch.delenv("RSCRIPT", raising=False)
+    monkeypatch.setenv("PATH", str(empty_path))
     code, audit, out = _run_case(tmp_path, rscript_path=str(check_ok))
     check = _check(audit, RULE)
     tasks = _tasks(audit)
@@ -464,6 +476,50 @@ def test_helper_invocation_timeout_is_recorded_and_not_performed(
     assert check["outcome"] == "NOT_PERFORMED"
     assert check["status"] == "UNVERIFIED"
     assert "timed out" in check["reason"].lower()
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
+    assert not (out / "metadata_clean.tsv").exists()
+
+
+def test_unloadable_deseq2_package_is_recorded_unavailable_and_held(
+    tmp_path, monkeypatch
+):
+    # A fake package has a valid DESCRIPTION so find.package() would find it,
+    # but its namespace cannot load, so requireNamespace() must return FALSE.
+    fake_lib = tmp_path / "fake_lib"
+    package_dir = fake_lib / "DESeq2"
+    package_dir.mkdir(parents=True)
+    (package_dir / "DESCRIPTION").write_text(
+        "Package: DESeq2\n"
+        "Version: 0.0.1\n"
+        "Title: Fake unloadable package\n"
+        "Description: Fake package whose namespace cannot load.\n"
+        "Author: test\n"
+        "Maintainer: test <test@example.com>\n"
+        "License: MIT\n",
+        encoding="utf-8",
+    )
+    (package_dir / "NAMESPACE").write_text(
+        "export(missing_function)\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("R_LIBS", str(fake_lib))
+
+    discovery = r_bridge.discover_rscript(str(REAL_R))
+    assert discovery.available
+    assert discovery.deseq2_available is False
+    assert discovery.deseq2_version is None
+
+    code, audit, out = _run_case(tmp_path, formula="~ condition")
+    env = audit["r_environment"]
+    check = _check(audit, RULE)
+    tasks = _tasks(audit)
+    assert code == 1
+    assert env["status"] == "available"
+    assert env["deseq2_available"] is False
+    assert env["deseq2_version"] is None
+    assert check["outcome"] == "NOT_PERFORMED"
+    assert check["status"] == "UNVERIFIED"
+    assert "DESeq2" in check["reason"]
     assert tasks["differential_expression"]["decision"] == "HOLD"
     assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert not (out / "metadata_clean.tsv").exists()
@@ -664,6 +720,44 @@ def test_unknown_formula_column_is_reported_with_its_rule_code(tmp_path):
 
 
 # ------------------------------------------------------ V13 not cleared ---
+
+
+def test_deseq2_without_design_formula_is_not_performed_held_and_asks(
+    tmp_path, monkeypatch
+):
+    def fail_discovery(*args, **kwargs):
+        raise AssertionError("R discovery must not run without design_formula")
+
+    monkeypatch.setattr(r_bridge, "discover_rscript", fail_discovery)
+    code, audit, out = _run_case(tmp_path, formula=None, rscript_path=None)
+    remaining = _check(audit, REMAINING_RULE)
+    tasks = _tasks(audit)
+
+    assert code == 1
+    assert audit["config"]["design_formula"] is None
+    assert audit["r_environment"] is None
+    assert _checks(audit, RULE) == []
+    assert remaining["outcome"] == "NOT_PERFORMED"
+    assert remaining["status"] == "UNVERIFIED"
+    assert "V13" in remaining["reason"]
+    assert "not cleared" in remaining["reason"].lower()
+    assert "design_formula" in remaining["reason"]
+    assert "supply" in remaining["reason"].lower()
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["differential_expression"]["validation_status"] == (
+        "UNASSESSED_PREREQUISITE"
+    )
+    assert any(
+        REMAINING_RULE in item["rule_ids"]
+        for item in tasks["differential_expression"][
+            "unassessed_mandatory_prerequisites"
+        ]
+    )
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
+    assert audit["release_decision"]["decision"] == "HOLD"
+    assert not (out / "metadata_clean.tsv").exists()
+    report = (out / "audit_report.md").read_text(encoding="utf-8")
+    assert "design_formula" in report
 
 
 def test_passing_step1a_does_not_clear_v13(tmp_path):

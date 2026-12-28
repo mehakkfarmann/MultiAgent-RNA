@@ -694,17 +694,23 @@ def task_specs(config: Any) -> tuple[dict[str, Any], ...]:
         "from the supplied metadata TSV."
     )
 
+    if getattr(config, "design_formula", None):
+        model_groups: tuple[tuple[str, ...], ...] = (
+            ("DESIGN-MODEL-002",),
+            ("DESIGN-MODEL-003",),
+        )
+    elif getattr(config, "analysis_type", None) == "deseq2":
+        model_groups = (("DESIGN-MODEL-003",),)
+    else:
+        model_groups = ()
+
     analysis_groups: list[tuple[str, ...]] = list(metadata_groups)
     analysis_groups += [
         ("A2-011",),
         ("A2-012",),
         ("DESIGN-REP-001", "DESIGN-REP-002", "DESIGN-REP-003"),
         ("DESIGN-MODEL-001",),
-        *(
-            (("DESIGN-MODEL-002",), ("DESIGN-MODEL-003",))
-            if getattr(config, "design_formula", None)
-            else ()
-        ),
+        *model_groups,
         ("A2-014",),
         ("A2-015",),
         ("A2-016",),

@@ -164,9 +164,12 @@ def test_clean_base_is_approved(tmp_path):
     """If this fails, the fixture or the tool is wrong; fix this before anything else."""
     md = clean_metadata()
     code, found, out = audit(md, clean_counts(md), tmp_path)
-    assert code == 0, found
+    # Metadata is clean, but deseq2 without design_formula holds
+    # differential_expression only and withholds metadata_clean.tsv.
+    assert code == 1, found
     assert found["blocking"] == set()
-    assert (out / "metadata_clean.tsv").exists()
+    assert found["warning"] == set()
+    assert not (out / "metadata_clean.tsv").exists()
 
 
 @pytest.mark.parametrize("name,mutation,expected,side", WORKING_CASES,
@@ -211,7 +214,8 @@ def test_extra_annotation_column_in_counts(tmp_path):
     c = clean_counts(md)
     c.insert(1, "gene_name", ["TP53", "EGFR", "GAPDH", "ACTB", "XIST"])
     code, found, _ = audit(md, c, tmp_path)
-    assert code == 0, found
+    assert code == 1, found
+    assert found["blocking"] == set()
 
 
 def test_empty_metadata_does_not_crash(tmp_path):
@@ -224,8 +228,17 @@ def test_empty_metadata_does_not_crash(tmp_path):
 def test_stale_clean_file_removed(tmp_path):
     md = clean_metadata()
     c = clean_counts(md)
+    out = tmp_path / "a" / "shared_out"
+    out.mkdir(parents=True)
+    (out / "metadata_clean.tsv").write_text(
+        "stale approved-looking export\n", encoding="utf-8"
+    )
     code, _, out = audit(md, c, tmp_path / "a", out_name="shared_out")
-    assert code == 0 and (out / "metadata_clean.tsv").exists()
+    assert code == 1 and not (out / "metadata_clean.tsv").exists()
+    # A second held run into the same output directory must also leave no file.
+    (out / "metadata_clean.tsv").write_text(
+        "stale approved-looking export\n", encoding="utf-8"
+    )
     md2, c2 = apply(m_duplicate_sample)
     m, cc = write(md2, c2, tmp_path / "b")
     assert run(m, cc, out, config=CONFIG) == 1

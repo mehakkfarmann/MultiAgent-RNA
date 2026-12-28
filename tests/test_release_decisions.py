@@ -151,24 +151,32 @@ def test_clean_data_proceeds_with_only_informational_messages(tmp_path):
     md = base_metadata()
     code, audit, report, out = run_case(md, counts_for(md), tmp_path)
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
-    assert audit["validation_status"] == "PASS"
-    assert audit["release_decision"]["decision"] == "PROCEED"
-    assert audit["release_decision"]["metadata_clean_export_allowed"] is True
-    assert audit["release_decision"]["cli_exit_code"] == 0
+    # deseq2 without design_formula holds differential_expression only; the
+    # metadata export task still proceeds because all findings are informational.
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
+    assert audit["validation_status"] == "FAIL"
+    assert audit["release_decision"]["decision"] == "HOLD"
+    assert audit["release_decision"]["held_tasks"] == ["differential_expression"]
+    assert audit["release_decision"]["proceed_tasks"] == ["metadata_export"]
+    assert audit["release_decision"]["metadata_clean_export_allowed"] is False
+    assert audit["release_decision"]["cli_exit_code"] == 1
     assert task_by_id(audit)["metadata_export"]["decision"] == "PROCEED"
-    assert task_by_id(audit)["differential_expression"]["decision"] == "PROCEED"
+    assert task_by_id(audit)["differential_expression"]["decision"] == "HOLD"
+    assert (
+        task_by_id(audit)["differential_expression"]["validation_status"]
+        == "UNASSESSED_PREREQUISITE"
+    )
     assert audit["issues"]
     assert {
         issue["spec_severity"] for issue in audit["issues"]
     } == {INFORMATIONAL}
     assert all(issue["severity_reason"] for issue in audit["issues"])
     assert all(issue["affected_tasks"] for issue in audit["issues"])
-    assert (out / "metadata_clean.tsv").exists()
+    assert not (out / "metadata_clean.tsv").exists()
     assert "## Release Decision" in report
-    assert "- Validation status: **PASS**" in report
-    assert "- Release decision: **Proceed** (`PROCEED`)" in report
+    assert "- Validation status: **FAIL**" in report
+    assert "- Release decision: **Hold** (`HOLD`)" in report
     assert "### Task Decisions" in report
     assert "- Acknowledgements: NONE_RECORDED" in report
     assert "- Release approval: **NOT_APPROVED**" in report
@@ -362,20 +370,21 @@ def test_analysis_warning_yields_limitation_not_hold(tmp_path):
     md["batch"] = ["b1", "b1", "b1", "b1", "b2", "b2", "b3", "b2"]
     code, audit, report, out = run_case(md, counts_for(md), tmp_path)
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
-    assert audit["release_decision"]["decision"] == "PROCEED_WITH_LIMITATION"
-    assert audit["release_decision"]["metadata_clean_export_allowed"] is True
-    assert audit["release_decision"]["cli_exit_code"] == 0
-    assert audit["release_decision"]["held_tasks"] == []
-    assert audit["release_decision"]["limitation_tasks"] == [
-        "differential_expression"
-    ]
+    # The missing formula holds differential_expression; the Warning remains
+    # recorded as a Proceed-with-limitation reason on that held task.
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
+    assert audit["release_decision"]["decision"] == "HOLD"
+    assert audit["release_decision"]["metadata_clean_export_allowed"] is False
+    assert audit["release_decision"]["cli_exit_code"] == 1
+    assert audit["release_decision"]["held_tasks"] == ["differential_expression"]
+    assert audit["release_decision"]["limitation_tasks"] == []
     tasks = task_by_id(audit)
     assert tasks["metadata_export"]["decision"] == "PROCEED"
+    assert tasks["differential_expression"]["decision"] == "HOLD"
     assert (
-        tasks["differential_expression"]["decision"]
-        == "PROCEED_WITH_LIMITATION"
+        "1 Warning finding(s) require Proceed with limitation."
+        in tasks["differential_expression"]["reasons"]
     )
     finding = findings_for(audit, "BATCH_CONFOUNDING")[0]
     assert finding["severity"] == WARNING
@@ -383,11 +392,8 @@ def test_analysis_warning_yields_limitation_not_hold(tmp_path):
     assert finding["human_to_resolve"] == "Yes"
     assert finding["owner"]
     assert finding["question"]
-    assert (out / "metadata_clean.tsv").exists()
-    assert (
-        "- Release decision: **Proceed with limitation** "
-        "(`PROCEED_WITH_LIMITATION`)" in report
-    )
+    assert not (out / "metadata_clean.tsv").exists()
+    assert "- Release decision: **Hold** (`HOLD`)" in report
 
 
 def test_metadata_warning_allows_limitation_for_both_tasks_and_export(tmp_path):
@@ -395,26 +401,28 @@ def test_metadata_warning_allows_limitation_for_both_tasks_and_export(tmp_path):
     md["tissue"] = ""
     code, audit, _report, out = run_case(md, counts_for(md), tmp_path)
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
-    assert audit["release_decision"]["decision"] == "PROCEED_WITH_LIMITATION"
-    assert audit["release_decision"]["metadata_clean_export_allowed"] is True
+    # Metadata Warning limits metadata_export, but missing design_formula still
+    # holds differential_expression and the release gate withholds the export.
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
+    assert audit["release_decision"]["decision"] == "HOLD"
+    assert audit["release_decision"]["metadata_clean_export_allowed"] is False
+    assert audit["release_decision"]["held_tasks"] == ["differential_expression"]
+    assert audit["release_decision"]["limitation_tasks"] == ["metadata_export"]
     tasks = task_by_id(audit)
     assert tasks["metadata_export"]["decision"] == "PROCEED_WITH_LIMITATION"
-    assert (
-        tasks["differential_expression"]["decision"]
-        == "PROCEED_WITH_LIMITATION"
-    )
+    assert tasks["differential_expression"]["decision"] == "HOLD"
     finding = findings_for(audit, "META-NA-001")[0]
     assert finding["severity"] == WARNING
     assert set(finding["tasks"]) == {
         "metadata_export",
         "differential_expression",
     }
-    assert {d["decision"] for d in finding["task_decisions"]} == {
-        "PROCEED_WITH_LIMITATION"
+    assert {d["task"]: d["decision"] for d in finding["task_decisions"]} == {
+        "metadata_export": "PROCEED_WITH_LIMITATION",
+        "differential_expression": "HOLD",
     }
-    assert (out / "metadata_clean.tsv").exists()
+    assert not (out / "metadata_clean.tsv").exists()
 
 
 def test_minor_issue_does_not_become_critical_blocker(tmp_path):
@@ -422,13 +430,15 @@ def test_minor_issue_does_not_become_critical_blocker(tmp_path):
     md.loc[0, "tissue"] = "lung "
     code, audit, _report, out = run_case(md, counts_for(md), tmp_path)
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
-    assert audit["release_decision"]["decision"] == "PROCEED"
-    assert audit["release_decision"]["metadata_clean_export_allowed"] is True
-    assert all(
-        task["decision"] == "PROCEED" for task in audit["task_decisions"]
-    )
+    # The Minor issue does not hold metadata_export; only the missing-formula
+    # differential_expression prerequisite holds the release.
+    assert code == 1
+    assert audit["verdict"] == "FAIL"
+    assert audit["release_decision"]["decision"] == "HOLD"
+    assert audit["release_decision"]["held_tasks"] == ["differential_expression"]
+    assert audit["release_decision"]["metadata_clean_export_allowed"] is False
+    assert task_by_id(audit)["metadata_export"]["decision"] == "PROCEED"
+    assert task_by_id(audit)["differential_expression"]["decision"] == "HOLD"
     issue = issues_for(audit, "WHITESPACE")[0]
     assert issue["severity"] == "WARNING"
     assert issue["spec_severity"] == MINOR
@@ -438,7 +448,7 @@ def test_minor_issue_does_not_become_critical_blocker(tmp_path):
     assert finding["human_to_resolve"] == "No"
     assert finding["question"] == ""
     assert finding["action"]
-    assert (out / "metadata_clean.tsv").exists()
+    assert not (out / "metadata_clean.tsv").exists()
 
 
 def test_no_acknowledgement_or_agent_override_path_exists(tmp_path):
@@ -567,7 +577,7 @@ def test_audit_decisions_are_deterministic_except_generated_at(tmp_path):
             config=CONFIG,
             identity_manifest=manifest,
         )
-        == 0
+        == 1
     )
     assert (
         run(
@@ -577,7 +587,7 @@ def test_audit_decisions_are_deterministic_except_generated_at(tmp_path):
             config=CONFIG,
             identity_manifest=manifest,
         )
-        == 0
+        == 1
     )
     audit1 = json.loads((out1 / "audit.json").read_text(encoding="utf-8"))
     audit2 = json.loads((out2 / "audit.json").read_text(encoding="utf-8"))

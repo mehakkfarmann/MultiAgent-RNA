@@ -91,7 +91,8 @@ def test_meta_input_001_is_conditional_on_fastq(tmp_path):
         design_type="paired",
     )
     code, audit, _ = run_case(md, counts, tmp_path, review_config, "review")
-    assert code == 0
+    # deseq2 without design_formula holds differential_expression.
+    assert code == 1
     assert rule_ids(audit) == BASELINE | {"META-INPUT-001"}
     issue = issues_for(audit, "META-INPUT-001")[0]
     assert issue["severity"] == "REVIEW"
@@ -164,7 +165,10 @@ def test_meta_na_001_uses_field_role(
 
     counts = counts_for(base_metadata())
     code, audit, _ = run_case(md, counts, tmp_path, config)
-    assert code == (1 if expected_severity == "BLOCK" else 0)
+    # deseq2 without design_formula exits 1 even when the META-NA-001 finding
+    # itself is only REVIEW; expected_severity/status assertions below verify
+    # the field-role distinction.
+    assert code == 1
     expected_rules = BASELINE | {"META-NA-001"}
     if scenario == "pairing_variable":
         # The remaining subject now has only its treated sample.
@@ -253,7 +257,7 @@ def test_meta_na_001_blocks_blank_pairing_variable(tmp_path):
             "estimated_counts",
             "deseq2",
             True,
-            0,
+            1,
             "DATA-INPUT-001",
             BASELINE,
             "REVIEW",
@@ -273,7 +277,7 @@ def test_meta_na_001_blocks_blank_pairing_variable(tmp_path):
             "raw_counts",
             "deseq2",
             False,
-            0,
+            1,
             "DATA-INPUT-001",
             BASELINE,
             "REVIEW",
@@ -418,7 +422,7 @@ def test_design_rep_002_warns_two_independent_units(tmp_path):
     )
     code, audit, _ = run_case(md, counts_for(md), tmp_path, config)
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE - {"DESIGN-REP-003"} | {
         "DESIGN-REP-002",
         "DESIGN-REP-004",
@@ -442,7 +446,7 @@ def test_design_rep_003_passes_three_or_more_units(tmp_path):
     )
     code, audit, _ = run_case(md, counts_for(md), tmp_path, config)
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE
     issues = issues_for(audit, "DESIGN-REP-003")
     assert len(issues) == 2
@@ -465,7 +469,7 @@ def test_design_rep_falls_back_to_biological_replicate_id(tmp_path):
     )
     code, audit, _ = run_case(md, counts_for(md), tmp_path, config)
 
-    assert code == 0
+    assert code == 1
     assert rule_ids(audit) == BASELINE - {"DESIGN-REP-003"} | {
         "DESIGN-REP-002"
     }

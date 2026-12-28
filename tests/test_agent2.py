@@ -26,11 +26,15 @@ def test_clean_example_is_approved(tmp_path):
         config=CONFIG,
         identity_manifest=manifest,
     )
-    assert code == 0
-    assert (tmp_path / "metadata_clean.tsv").exists()
+    # deseq2 without design_formula holds differential_expression only and
+    # withholds metadata_clean.tsv under the existing release gate.
+    assert code == 1
+    assert not (tmp_path / "metadata_clean.tsv").exists()
     assert (tmp_path / "data_dictionary.md").exists()
     report = (tmp_path / "audit_report.md").read_text(encoding="utf-8")
-    assert "- Verdict: **PASS**" in report
+    assert "- Verdict: **FAIL**" in report
+    assert "DESIGN-MODEL-003" in report
+    assert "design_formula" in report
 
 
 def test_bad_example_is_blocked(tmp_path, capsys):
@@ -70,7 +74,7 @@ def test_error_run_removes_stale_dictionary(tmp_path):
             config=CONFIG,
             identity_manifest=manifest,
         )
-        == 0
+        == 1
     )
     assert (tmp_path / "data_dictionary.md").exists()
 

@@ -485,21 +485,23 @@ Both fields are optional and keyword-only on `AuditConfig`:
 
 | Key | Behavior |
 |---|---|
-| `design_formula` | Right-hand-side-only formula string validated in R. When supplied, `DESIGN-MODEL-002` and `DESIGN-MODEL-003` are mandatory analysis prerequisites. |
+| `design_formula` | Right-hand-side-only formula string validated in R. When supplied, `DESIGN-MODEL-002` and `DESIGN-MODEL-003` are mandatory analysis prerequisites. For `deseq2` it is mandatory: when absent, R discovery is not run, `DESIGN-MODEL-003` is `NOT_PERFORMED` / `UNVERIFIED` with a reason telling the user to supply `design_formula` (the validator never guesses one), and only `differential_expression` is held. Other analysis types, including `limma_processed`, are unchanged. |
 | `rscript_path` | Explicit Rscript executable. If absent, discovery tries `RSCRIPT`, then all `PATH` entries; no unverified executable is accepted. |
 
 Existing `design_variables` column checks are unchanged and are never treated as
 a formula. A formula config with a passing Step 1a check remains held for
 `differential_expression` because `DESIGN-MODEL-003` records that the remaining
-V13 model/rank/contrast/LRT checks were not performed. Metadata export decisions
-stay independent through `ANALYSIS_ONLY_RULES`.
+V13 model/rank/contrast/LRT checks were not performed. A `deseq2` config
+without `design_formula` is held for `differential_expression` through the same
+rule without running R discovery. Metadata export decisions stay independent
+through `ANALYSIS_ONLY_RULES`.
 
 ### 11.2 New checks
 
 | Rule | Outcome | Behavior |
 |---|---|---|
-| `DESIGN-MODEL-002` | PASS / BLOCK / NOT_PERFORMED | Discovers and verifies Rscript with `--version` and a fixed R helper smoke probe; records R version, platform and DESeq2 version; calls the fixed R helper for formula AST validation before any evaluation. Missing R/Rscript, missing DESeq2 for `deseq2`, helper failure/timeout or unusable metadata reports `NOT_PERFORMED` / `UNVERIFIED` and holds only `differential_expression`. Unsafe syntax (`FORMULA_UNSAFE`), unknown columns (`FORMULA_UNKNOWN_COLUMN`), missing/placeholder values (`FORMULA_MISSING_VALUE`) and non-finite values (`FORMULA_NONFINITE_VALUE`) are blocking findings. |
-| `DESIGN-MODEL-003` | NOT_PERFORMED | Records that V13 is not cleared because rank, residual degrees of freedom, contrast estimability and nested LRT are not implemented in Step 1a. |
+| `DESIGN-MODEL-002` | PASS / BLOCK / NOT_PERFORMED | Discovers and verifies Rscript with `--version` and a fixed R helper smoke probe; records R version, platform and DESeq2 version; calls the fixed R helper for formula AST validation before any evaluation. The probe loads DESeq2 only through `requireNamespace("DESeq2", quietly = TRUE)`; a missing or unloadable package is recorded as `deseq2_available: false` / `deseq2_version: null` and reported as `NOT_PERFORMED` / `UNVERIFIED`. Formula validation does not reload DESeq2. The R helper timeout is 60 s with a measurement-based comment in `agent2/r_bridge.py`. Missing R/Rscript, missing or unloadable DESeq2 for `deseq2`, helper failure/timeout or unusable metadata reports `NOT_PERFORMED` / `UNVERIFIED` and holds only `differential_expression`. Unsafe syntax (`FORMULA_UNSAFE`), unknown columns (`FORMULA_UNKNOWN_COLUMN`), missing/placeholder values (`FORMULA_MISSING_VALUE`) and non-finite values (`FORMULA_NONFINITE_VALUE`) are blocking findings. |
+| `DESIGN-MODEL-003` | NOT_PERFORMED | Records that V13 is not cleared because rank, residual degrees of freedom, contrast estimability and nested LRT are not implemented in Step 1a. For `deseq2` without `design_formula` it also records that the required formula was not supplied, asks the user to supply it without guessing, and is a mandatory analysis prerequisite that holds only `differential_expression`. |
 
 The formula text and metadata values travel as hex-encoded request fields in a
 temporary file, never interpolated into R source or a shell command. R parses
@@ -510,20 +512,42 @@ strings, assignments, braces, control flow, semicolons, arbitrary numeric
 constants, response formulas and unknown symbols are rejected. There is no
 Python formula parser and no Python/NumPy/SciPy/LAPACK model or rank fallback.
 
-The DESeq2 availability probe checks installed package metadata and version via
-`find.package()`/`packageVersion()` rather than loading the full namespace.
-Loading DESeq2 took about 18 s per R process on the reference machine; the
-actual package namespace load/fit belongs to a later V13 step and remains
-unverified here.
+The DESeq2 availability probe loads the namespace with
+`requireNamespace("DESeq2", quietly = TRUE)` rather than `find.package()`, so a
+present-but-unloadable package is recorded as unavailable instead of being
+mistaken for usable. Measured fresh-process `requireNamespace` load time on the
+reference machine (R 4.5.3 / DESeq2 1.50.2) was 12.6-18.6 s plus ~1-2 s startup;
+`R_TIMEOUT_SECONDS = 60.0` allows about 3x headroom and bounds a hung candidate.
+Formula validation itself does not reload DESeq2. Actual DESeq2 fitting, rank,
+residual df, contrasts and nested LRT belong to a later V13 step and remain
+unimplemented here.
 
 ### 11.3 Existing tests whose expectations changed
 
 | Test / case | Change | Why |
 |---|---|---|
-| `tests/test_config.py::test_yaml_config_is_loaded_and_recorded` | Exact config dict adds `design_formula: None`, `rscript_path: None`. | New optional config fields are recorded in the audit. |
-| `tests/test_audit_artifact.py::test_clean_run_writes_canonical_audit_json` | Ruleset `1.2.0` -> `1.3.0`. | New rules `DESIGN-MODEL-002` and `DESIGN-MODEL-003` are registered. |
+| `tests/test_config.py::test_yaml_config_is_loaded_and_recorded` | Exact config dict adds `design_formula: None`, `rscript_path: None`; clean `deseq2` run now exits 1. | New optional config fields are recorded in the audit; missing `design_formula` holds `differential_expression`. |
+| `tests/test_config.py::test_cli_style_options_are_accepted` | Clean `deseq2` run exits 1. | Missing `design_formula` holds `differential_expression`. |
+| `tests/test_audit_artifact.py::test_clean_run_writes_canonical_audit_json` | Ruleset `1.2.0` -> `1.3.0`; clean `deseq2` run exits 1 with verdict `FAIL`, `held_tasks == ["differential_expression"]`, `DESIGN-MODEL-003` in `not_performed` and `summary.not_performed == 7`. | New rules `DESIGN-MODEL-002`/`DESIGN-MODEL-003` are registered; missing formula holds only differential expression. |
+| `tests/test_agent2.py::test_clean_example_is_approved`, `test_error_run_removes_stale_dictionary` | Clean runs exit 1, report `FAIL`, no `metadata_clean.tsv`; data dictionary behavior unchanged. | Missing formula holds `differential_expression`; release gate withholds metadata export. |
+| `tests/test_mutations.py::test_clean_base_is_approved`, `test_extra_annotation_column_in_counts` | Clean cases exit 1 with no blocking/warning findings and no `metadata_clean.tsv`. | Same gap-1 hold; metadata validation remains clean. |
+| `tests/test_mutations.py::test_stale_clean_file_removed` | Verifies stale `metadata_clean.tsv` is removed on a held clean run and on a later duplicate-sample run. | Clean `deseq2` no longer exports without `design_formula`. |
+| `tests/test_release_decisions.py::test_clean_data_proceeds_with_only_informational_messages` | Now expects exit 1, verdict/validation `FAIL`, release `HOLD`, `held_tasks == ["differential_expression"]`, `metadata_export` `PROCEED`, export withheld. | Missing formula is now a held mandatory prerequisite; metadata export decision still independent. |
+| `tests/test_release_decisions.py::test_analysis_warning_yields_limitation_not_hold` | Now expects exit 1/release `HOLD` with warning limitation reason preserved on the held analysis task and no export. | Missing formula holds analysis; Warning still recorded as Proceed-with-limitation reason. |
+| `tests/test_release_decisions.py::test_metadata_warning_allows_limitation_for_both_tasks_and_export` | Now expects metadata task `PROCEED_WITH_LIMITATION`, analysis task `HOLD`, release `HOLD`, no export; finding task decisions mapped per task. | Metadata Warning limitation unchanged; missing formula adds analysis hold. |
+| `tests/test_release_decisions.py::test_minor_issue_does_not_become_critical_blocker` | Now expects exit 1/release `HOLD`, metadata task `PROCEED`, analysis task `HOLD`, no export. | Minor issue still does not hold metadata export; missing formula holds analysis only. |
+| `tests/test_release_decisions.py::test_audit_decisions_are_deterministic_except_generated_at` | Clean runs now expect exit 1. | Same missing-formula hold; audit/report determinism check unchanged. |
+| `tests/test_g05_identity.py` clean cases (`test_clean_manifest_match_verifies_identity_and_passes`, `test_identity_manifest_path_and_sha256_are_recorded_in_audit`, `test_exact_numeric_equality_ignores_trailing_zero_without_rounding`, `test_reordered_gene_rows_match_manifest_in_both_files`, `test_intact_columns_moved_with_metadata_rows_match_manifest`, `test_cli_identity_manifest_option_clean_and_swapped`) | Now expect exit 1 / verdict `FAIL` while identity check remains `PASS`; clean release is `HOLD` with no `metadata_clean.tsv`. | Missing `design_formula` holds only differential expression; identity checks unchanged. |
+| `tests/test_step21_regressions.py::test_review_findings_render_between_warnings_and_info`, `test_recommended_empty_is_not_duplicated_for_meta_na_columns` | Clean metadata cases exit 1. | Missing formula holds `differential_expression`; report/issue assertions unchanged. |
+| `tests/test_step21_regressions.py::test_cli_and_artifacts_use_pass_and_fail` | PASS branch uses clean processed `limma_processed` input; FAIL branch also uses that config. | Clean `deseq2` without formula cannot exit 0; `limma_processed` behavior is unchanged and still exercises CLI PASS artifacts. |
+| `tests/test_step2_rules.py::test_meta_input_001_is_conditional_on_fastq`, `test_meta_na_001_uses_field_role[non_critical_concentrated]`, `test_design_rep_002_warns_two_independent_units`, `test_design_rep_003_passes_three_or_more_units`, `test_design_rep_falls_back_to_biological_replicate_id` | Clean/review `deseq2` cases exit 1; rule/severity/status assertions unchanged. | Missing `design_formula` holds `differential_expression`. |
+| `tests/test_step2_rules.py::test_data_input_001_compares_declared_and_observed` | `deseq2` rows previously expecting exit 0 (`estimated_counts`, `raw_counts` non-decimal) now expect exit 1; `limma_processed` rows unchanged. | Missing formula holds `deseq2`; rule/severity/status assertions unchanged. |
+| `tests/test_step3a_rules.py::test_unpaired_with_pairing_variable_reviews`, `test_design_pair_001_two_complete_pairs_warns`, `test_design_pair_001_three_complete_pairs_passes`, `test_paired_design_rep_counts_only_complete_pairs`, `test_three_complete_pairs_review_two_incomplete_subjects`, `test_data_sizefactor_001_exact_rule_set`, `test_data_tmm_001_is_explicitly_not_performed` | `deseq2` cases exit 1; clean-export row-retention assertions become no-export plus `audit.dataset.metadata_rows`/review evidence assertions. | Missing formula holds `differential_expression` and withholds export; incomplete subjects are still reported. |
+| `tests/test_t30_method_adapter.py::test_supported_analysis_type_clean_control_proceeds` | Now expects exit 1/release `HOLD`, `metadata_export` `PROCEED`, analysis `HOLD` with `DESIGN-MODEL-003` prerequisite, `DESIGN-MODEL-001` remains `PASS`, no export. | Adapter is supported, but missing `design_formula` holds analysis only. |
 
 New tests live in `tests/test_v13_step1a_r_bridge.py`; fixtures are generated
 by `scripts/generate_v13_step1a_fixtures.py` into `data/v13_step1a_fixtures/`.
-Fault-present and clean cases are tested for each new check, and mutation checks
-are recorded in the task report.
+Fault-present and clean cases are tested for each new check, plus
+`test_deseq2_without_design_formula_is_not_performed_held_and_asks` and
+`test_unloadable_deseq2_package_is_recorded_unavailable_and_held`. Mutation
+checks are recorded in the task report.
