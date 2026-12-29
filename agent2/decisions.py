@@ -72,6 +72,7 @@ ANALYSIS_ONLY_RULES = frozenset(
         "DATA-INPUT-001",  # declared input type versus matrix/analysis
         "DATA-INT-001",  # integer raw counts
         "DATA-GENEID-001",  # gene ID version suffixes
+        "DATA-SUMMARY-001",  # summary rows in gene_id are not gene features
         "DATA-RAW-001",  # non-negative count-like values
         "DATA-LIBSIZE-001",  # positive library sizes
         "DATA-SIZEFACTOR-001",  # size-factor estimability
@@ -322,6 +323,15 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         MAJOR,
         "Spec 11.1 Major: duplicate gene IDs leave feature identity/aggregation "
         "ambiguous, putting interpretation in doubt even though software may run.",
+    ),
+    (
+        "SUMMARY_ROW",
+        "blocking",
+    ): (
+        MAJOR,
+        "Spec 11.1 Major: aligner/quantifier summary rows in gene_id are not "
+        "gene features, putting differential-expression interpretation in doubt "
+        "until the user removes them; metadata export remains independent.",
     ),
     (
         "SAMPLE_IDENTITY_MISMATCH",

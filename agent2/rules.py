@@ -295,6 +295,14 @@ _rule(
     "Ensembl gene IDs are either all versioned or all unversioned",
 )
 _rule(
+    "DATA-SUMMARY-001",
+    "Count matrix gene_id excludes summary rows",
+    "BLOCK",
+    "check_summary_rows",
+    "gene_id",
+    "only gene features in gene_id, without aligner/quantifier summary rows",
+)
+_rule(
     "DATA-RAW-001",
     "Raw-count-like values are non-negative",
     "BLOCK",
@@ -496,6 +504,7 @@ CODE_TO_RULE: dict[str, str] = {
     "NON_INTEGER_COUNTS": "DATA-INT-001",
     "DATA-GENEID-001": "DATA-GENEID-001",
     "GENE_ID_VERSION": "DATA-GENEID-001",
+    "SUMMARY_ROW": "DATA-SUMMARY-001",
     "NEGATIVE_COUNTS": "DATA-RAW-001",
     "LIBRARY_SIZE": "DATA-LIBSIZE-001",
     "SIZE_FACTOR_ESTIMABILITY": "DATA-SIZEFACTOR-001",

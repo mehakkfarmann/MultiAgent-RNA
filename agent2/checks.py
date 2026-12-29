@@ -66,6 +66,25 @@ ENSEMBL_STYLE_MIN_RATIO = 0.5
 # Human ENSG and mouse ENSMUSG gene IDs: 11 digits, optional ".N" version.
 _ENSEMBL_GENE_ID = re.compile(r"^ENS(?:G|MUSG)\d{11}(?:\.\d+)?$")
 
+# Aligner/quantifier summary row names that are not gene features. Exact names
+# are the task-supplied list (featureCounts/HTSeq/STAR-style matrices).
+SUMMARY_ROW_NAMES = frozenset(
+    {
+        "N_unmapped",
+        "N_multimapping",
+        "N_noFeature",
+        "N_ambiguous",
+        "__no_feature",
+        "__ambiguous",
+        "__too_low_aQual",
+        "__not_aligned",
+        "__alignment_not_unique",
+    }
+)
+# Human report shows at most five offending items, plus a count (task wording;
+# AGENTS.md rule 4).
+SUMMARY_ROW_PREVIEW_LIMIT = 5
+
 
 def is_processed_input(config: AuditConfig) -> bool:
     """Processed workflows need processing documentation and a MAD check."""
@@ -2263,6 +2282,42 @@ def check_duplicate_genes(counts: pd.DataFrame, result: AuditResult) -> None:
             f"{len(duplicate_ids)} duplicate gene_id value(s), e.g. {preview}.",
             "Deduplicate or aggregate before differential expression.",
         )
+
+
+def check_summary_rows(counts: pd.DataFrame, result: AuditResult) -> None:
+    """DATA-SUMMARY-001: summary rows in gene_id are not gene features."""
+    if "gene_id" not in counts.columns:
+        return
+    ids = counts["gene_id"].astype(str).str.strip()
+    offending = list(
+        dict.fromkeys(
+            value for value in ids.tolist() if value in SUMMARY_ROW_NAMES
+        )
+    )
+    if not offending:
+        return
+    shown = offending[:SUMMARY_ROW_PREVIEW_LIMIT]
+    preview = ", ".join(shown)
+    if len(offending) > SUMMARY_ROW_PREVIEW_LIMIT:
+        preview += (
+            f"; ... and {len(offending) - SUMMARY_ROW_PREVIEW_LIMIT} more"
+        )
+    result.add(
+        "blocking",
+        "SUMMARY_ROW",
+        (
+            f"{len(offending)} summary row(s) found in gene_id: {preview}. "
+            "These are not gene features; remove them from the count matrix "
+            "before differential expression."
+        ),
+        (
+            "Remove the summary row(s) from gene_id in the count matrix and "
+            "rerun; the validator never removes or changes rows automatically."
+        ),
+        affected="gene_id",
+        observed=f"summary row name(s) in gene_id: {preview}",
+        expected="only gene feature identifiers in gene_id",
+    )
 
 
 def add_summary(

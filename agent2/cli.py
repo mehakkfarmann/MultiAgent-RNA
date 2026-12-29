@@ -43,6 +43,7 @@ from .checks import (
     check_size_factors,
     check_strandedness,
     check_subject_sex_consistency,
+    check_summary_rows,
     check_transposed_matrix,
     check_whitespace,
     is_processed_input,
@@ -1170,6 +1171,7 @@ def _run(
             "DATA-INPUT-001",
             "DATA-INT-001",
             "DATA-GENEID-001",
+            "DATA-SUMMARY-001",
             "DATA-RAW-001",
             "DATA-LIBSIZE-001",
             "DATA-SIZEFACTOR-001",
@@ -1366,6 +1368,17 @@ def _run(
             reason="Skipped because the gene_id column is missing.",
             affected="gene_id",
             observed="Gene ID version suffixes were counted.",
+        )
+
+        _run_rule(
+            result,
+            "DATA-SUMMARY-001",
+            check_summary_rows,
+            counts,
+            performed=has_gene_id,
+            reason="Skipped because the gene_id column is missing.",
+            affected="gene_id",
+            observed="No aligner/quantifier summary rows in gene_id.",
         )
 
     if identity_manifest is None:
