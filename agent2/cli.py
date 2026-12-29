@@ -637,9 +637,10 @@ def _run(
                 code = matrix_result.error_code or "DESIGN_MATRIX_FAILED"
                 suggestions = {
                     "COLUMN_TYPE_UNDECLARED": (
-                        "Declare the numeric-looking column as factor or "
+                        "Fix the value(s) or declare the column as factor or "
                         "numeric in column_types or with --column-type "
-                        "COLUMN=TYPE; the validator will not guess."
+                        "COLUMN=TYPE; the validator will not guess or change "
+                        "data."
                     ),
                     "COLUMN_TYPE_UNKNOWN_COLUMN": (
                         "Remove or correct unknown column names in "

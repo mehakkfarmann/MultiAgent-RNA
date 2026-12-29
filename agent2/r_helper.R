@@ -722,6 +722,40 @@ build_design_matrix_core <- function(req, symbols) {
           )
         )
       }
+      parsed_numeric <- !is.na(converted)
+      if (length(raw_values) > 0L && any(parsed_numeric) && any(!parsed_numeric)) {
+        bad <- which(!parsed_numeric)
+        items <- vapply(
+          bad,
+          function(idx) {
+            sprintf(
+              "column '%s' row %d (sample_id '%s') non-numeric value '%s'",
+              name,
+              idx,
+              sample_order[[idx]],
+              raw_values[[idx]]
+            )
+          },
+          character(1L)
+        )
+        reject_formula(
+          "COLUMN_TYPE_UNDECLARED",
+          format_items(
+            sprintf(
+              paste0(
+                "Column '%s' in the design formula mixes numeric and ",
+                "non-numeric values (%d non-numeric of %d value(s)) but is ",
+                "not declared in column_types; it was not silently treated ",
+                "as text groups"
+              ),
+              name,
+              length(bad),
+              length(raw_values)
+            ),
+            items
+          )
+        )
+      }
       values <- as.character(raw_values)
       levels <- sort(unique(values), method = "radix")
       model_columns[[name]] <- factor(values, levels = levels)

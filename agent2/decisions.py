@@ -400,9 +400,9 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "blocking",
     ): (
         CRITICAL,
-        "Spec 11.1 Critical: a formula column looks numeric but has no declared "
-        "factor/numeric type, so the model matrix coding is ambiguous and the "
-        "validator will not guess it.",
+        "Spec 11.1 Critical: a formula column has numeric or mixed "
+        "numeric/non-numeric values but no declared factor/numeric type, so the "
+        "model matrix coding is ambiguous and the validator will not guess it.",
     ),
     (
         "COLUMN_TYPE_UNKNOWN_COLUMN",
