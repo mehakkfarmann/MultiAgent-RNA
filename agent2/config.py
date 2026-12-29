@@ -6,6 +6,7 @@ declare the analysis type, the input data type, and the design variables.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
@@ -18,6 +19,7 @@ ANALYSIS_TYPES = ("deseq2", "edger", "limma_voom", "limma_processed")
 # so the requested fit is marked not assessed and held.
 VERIFIED_ANALYSIS_ADAPTERS = ("deseq2", "limma_processed")
 DESIGN_TYPES = ("unpaired", "paired")
+COLUMN_TYPE_DECLARATIONS = ("factor", "numeric")
 INPUT_DATA_TYPES = (
     "raw_counts",
     "estimated_counts",
@@ -58,8 +60,16 @@ class AuditConfig:
     design_type: str = field(kw_only=True)
     design_formula: str | None = field(default=None, kw_only=True)
     rscript_path: str | None = field(default=None, kw_only=True)
+    column_types: Mapping[str, str] = field(
+        default_factory=dict, kw_only=True
+    )
 
     def to_dict(self) -> dict[str, Any]:
+        column_types = (
+            {key: self.column_types[key] for key in sorted(self.column_types)}
+            if isinstance(self.column_types, Mapping)
+            else self.column_types
+        )
         return {
             "analysis_type": self.analysis_type,
             "input_data_type": self.input_data_type,
@@ -70,6 +80,7 @@ class AuditConfig:
             "outlier_mad": self.outlier_mad,
             "design_formula": self.design_formula,
             "rscript_path": self.rscript_path,
+            "column_types": column_types,
         }
 
 
@@ -182,6 +193,27 @@ def validate_config(config: AuditConfig) -> AuditConfig:
         raise _config_error(
             "rscript_path must be a non-empty path or command when supplied."
         )
+    if not isinstance(config.column_types, Mapping):
+        raise _config_error(
+            "column_types must be a mapping of column name to 'factor' or "
+            "'numeric'."
+        )
+    for name, kind in config.column_types.items():
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or name != name.strip()
+        ):
+            raise _config_error(
+                "column_types keys must be non-empty column names without "
+                "leading or trailing whitespace."
+            )
+        if not isinstance(kind, str) or kind not in COLUMN_TYPE_DECLARATIONS:
+            raise _config_error(
+                "column_types values must be one of "
+                f"{", ".join(COLUMN_TYPE_DECLARATIONS)}; got '{kind}' for "
+                f"column '{name}'."
+            )
     return config
 
 
@@ -197,6 +229,7 @@ def resolve_config(
     outlier_mad: float | None = None,
     design_formula: str | None = None,
     rscript_path: str | None = None,
+    column_types: Mapping[str, str] | None = None,
 ) -> AuditConfig:
     """Merge a YAML file with CLI overrides and validate the result.
 
@@ -252,6 +285,22 @@ def resolve_config(
         if rscript_path is not None
         else file_values.get("rscript_path")
     )
+    file_column_types = file_values.get("column_types", {})
+    if file_column_types is None:
+        file_column_types = {}
+    if not isinstance(file_column_types, Mapping):
+        raise _config_error(
+            "column_types in the config file must be a mapping of column name "
+            "to 'factor' or 'numeric'."
+        )
+    if column_types is not None and not isinstance(column_types, Mapping):
+        raise _config_error(
+            "column_types must be a mapping of column name to 'factor' or "
+            "'numeric'."
+        )
+    chosen_column_types: dict[str, Any] = dict(file_column_types)
+    if column_types is not None:
+        chosen_column_types.update(column_types)
 
     missing = [
         key
@@ -325,6 +374,7 @@ def resolve_config(
             design_type=chosen_design_type.strip(),
             design_formula=chosen_formula,
             rscript_path=chosen_rscript,
+            column_types=chosen_column_types,
         )
     )
 
@@ -339,5 +389,6 @@ def config_help() -> str:
         + "|".join(DESIGN_TYPES)
         + "}, or --config audit.yaml. Optional: --pairing-variable NAME, "
         "--processing-description TEXT, --outlier-mad NUMBER (default 3.0), "
-        "--design-formula FORMULA, --rscript-path PATH."
+        "--design-formula FORMULA, --rscript-path PATH, "
+        "--column-type COLUMN=TYPE (repeatable; factor|numeric)."
     )

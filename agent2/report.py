@@ -80,6 +80,7 @@ def build_audit(
     verdict: str | None = None,
     identity_manifest: Path | str | None = None,
     r_environment: dict[str, Any] | None = None,
+    design_matrix: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the canonical audit record from deterministic results."""
     raw_issues = [issue.to_dict() for issue in result.issues]
@@ -161,6 +162,7 @@ def build_audit(
         },
         "environment": _environment(),
         "r_environment": r_environment,
+        "design_matrix": design_matrix,
         "dataset": dataset or {},
         "summary": summary,
         "rules": rule_dicts(),
@@ -256,6 +258,15 @@ def render_markdown(audit: dict[str, Any]) -> str:
     if config:
         description = config.get("processing_description") or "none"
         outlier_mad = config.get("outlier_mad", 3.0)
+        column_types = config.get("column_types") or {}
+        column_type_text = (
+            ", ".join(
+                f"{name}={kind}"
+                for name, kind in sorted(column_types.items())
+            )
+            if isinstance(column_types, dict)
+            else "invalid"
+        ) or "none declared"
         lines += [
             f"- Analysis type: {config['analysis_type']}",
             f"- Input data type: {config['input_data_type']}",
@@ -263,6 +274,7 @@ def render_markdown(audit: dict[str, Any]) -> str:
             f"- Design variables: {', '.join(config['design_variables']) or 'none'}",
             f"- Pairing variable: {config['pairing_variable'] or 'none'}",
             f"- Design formula: {config.get('design_formula') or 'none'}",
+            f"- Column types: {column_type_text}",
             f"- Rscript path: {config.get('rscript_path') or 'auto-discover'}",
             f"- Processing description: {description}",
             (
@@ -284,6 +296,84 @@ def render_markdown(audit: dict[str, Any]) -> str:
             (
                 "- DESeq2 version: "
                 + (r_environment.get("deseq2_version") or "not available")
+            ),
+            "",
+        ]
+    design_matrix = audit.get("design_matrix")
+    if design_matrix is not None:
+        sample_order = design_matrix.get("sample_order") or []
+        coefficients = design_matrix.get("coefficient_names") or []
+        shown_samples = ", ".join(sample_order[:5])
+        if len(sample_order) > 5:
+            shown_samples += f", ... and {len(sample_order) - 5} more"
+        shown_coefficients = ", ".join(coefficients[:5])
+        if len(coefficients) > 5:
+            shown_coefficients += (
+                f", ... and {len(coefficients) - 5} more"
+            )
+        factor_levels = design_matrix.get("factor_levels") or {}
+        reference_levels = design_matrix.get("reference_levels") or {}
+        lines += [
+            "## Design Matrix",
+            "",
+            f"- Formula: {design_matrix.get('design_formula')}",
+            f"- Test type: {design_matrix.get('test_type')}",
+            (
+                f"- Engine: {design_matrix.get('engine')} | "
+                f"Version: {design_matrix.get('engine_version') or 'unknown'} | "
+                f"Platform: {design_matrix.get('r_platform') or 'unknown'}"
+            ),
+            (
+                f"- Dimensions: n={design_matrix.get('n')}, "
+                f"p={design_matrix.get('p')}, "
+                f"rank={design_matrix.get('rank')}, "
+                f"residual_df={design_matrix.get('residual_df')}"
+            ),
+            f"- Sample order: {shown_samples or 'none'}",
+            f"- Coefficient names: {shown_coefficients or 'none'}",
+            (
+                "- Factor levels: "
+                + (
+                    ", ".join(
+                        f"{name}={'|'.join(levels)}"
+                        for name, levels in factor_levels.items()
+                    )
+                    or "none"
+                )
+            ),
+            (
+                "- Reference levels: "
+                + (
+                    ", ".join(
+                        f"{name}={level}"
+                        for name, level in reference_levels.items()
+                    )
+                    or "none"
+                )
+            ),
+            (
+                f"- Contrast coding: {design_matrix.get('contrast_coding') or 'unknown'} | "
+                f"Contrast: {design_matrix.get('contrast') or 'none'} | "
+                f"Adjustment family: {design_matrix.get('adjustment_family') or 'none'}"
+            ),
+            (
+                "- Offsets: "
+                + (
+                    ", ".join(
+                        str(item) for item in design_matrix.get("offsets") or []
+                    )
+                    or "none"
+                )
+            ),
+            (
+                f"- Rank tolerance: {design_matrix.get('rank_tolerance')} | "
+                f"QR method: {design_matrix.get('qr_method') or 'unknown'}"
+            ),
+            f"- Scaling: {design_matrix.get('scaling') or 'unknown'}",
+            f"- Units: {design_matrix.get('units') or 'unknown'}",
+            (
+                "- Unstable rank review flag: "
+                + ("yes" if design_matrix.get("unstable_rank") else "no")
             ),
             "",
         ]

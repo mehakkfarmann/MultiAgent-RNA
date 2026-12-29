@@ -64,6 +64,13 @@ Each row is one `(code, legacy source severity)` pair. Mapping is not a blanket 
 | `FORMULA_UNKNOWN_COLUMN` | `blocking` | Critical error | Spec 11.1 Critical: the design formula names a symbol that is not a declared metadata column, so the requested model cannot be constructed from the supplied data. |
 | `FORMULA_MISSING_VALUE` | `blocking` | Critical error | Spec 11.1 Critical: a metadata column referenced by the design formula contains a missing or placeholder value, so the model matrix is not defined on the supplied observations. |
 | `FORMULA_NONFINITE_VALUE` | `blocking` | Critical error | Spec 11.1 Critical: a metadata column referenced by the design formula contains a non-finite value, so the requested model cannot be evaluated reliably. |
+| `COLUMN_TYPE_UNDECLARED` | `blocking` | Critical error | Spec 11.1 Critical: a formula column looks numeric but has no declared factor/numeric type, so the model matrix coding is ambiguous and the validator will not guess it. |
+| `COLUMN_TYPE_UNKNOWN_COLUMN` | `blocking` | Critical error | Spec 11.1 Critical: column_types declares a column absent from the metadata, so the declared model matrix cannot be built as configured. |
+| `DESIGN_NUMERIC_INVALID` | `blocking` | Critical error | Spec 11.1 Critical and section 8.2: a declared numeric covariate has missing, non-numeric or non-finite values, so the model matrix is not defined before construction. |
+| `DESIGN_SAMPLE_MISMATCH` | `blocking` | Major error | Spec 11.1 Major and section 8.2: metadata rows and count-matrix sample columns disagree or are duplicated, putting modeled observation identity and order in doubt until reconciled. |
+| `DESIGN_MATRIX_FAILED` | `blocking` | Critical error | Spec 11.1 Critical: R model.matrix() could not construct the declared design matrix, so reliable fixed-design inference is impossible with the supplied data. |
+| `DESIGN_MATRIX_RANK_DEFICIENT` | `blocking` | Critical error | Spec 11.1 Critical and section 8: the design matrix QR rank is below its column count, so the requested model effects are not jointly estimable with current inputs. |
+| `DESIGN_MATRIX_NO_RESIDUAL_DF` | `blocking` | Critical error | Spec 11.1 Critical and section 8: n - rank equals zero, so dispersion estimation and standard fixed-design inference have no residual degrees of freedom. |
 | `WHITESPACE` | `warning` | Minor issue | Spec 11.1 Minor: whitespace is confined to a non-key metadata field, a presentation/organization discrepancy that preserves identities and scientific meaning for the selected task. |
 | `RECOMMENDED_MISSING` | `warning` | Warning | Spec 11.1 Warning: missing recommended metadata can limit attribution, interpretation or a later question; the declared task can still be performed with that limitation. |
 | `RECOMMENDED_EMPTY` | `warning` | Warning | Spec 11.1 Warning: empty recommended metadata values limit interpretation or a later question; the declared task can still be performed with that limitation. |
@@ -89,6 +96,7 @@ Each row is one `(code, legacy source severity)` pair. Mapping is not a blanket 
 | `DATA-DIST-001` | `info` | Warning | Spec 11.1 Warning: sample medians beyond the configured MAD threshold identify potential outliers; inspect them, but the task can proceed with that limitation. |
 | `BATCH_DESIGN` | `info` | Informational message | Spec 11.1 Informational: condition is crossed with batch, a useful positive observation with no current defect. |
 | `DESIGN-REP-003` | `info` | Informational message | Spec 11.1 Informational: a condition group has three or more independent units, a useful positive observation with no current defect. |
+| `DESIGN_MATRIX_RANK_UNSTABLE` | `info` | Warning | Spec 11.1 Warning and section 8.2: the QR rank changes under a sensitivity probe around the recorded tolerance, so the rank decision needs review even though the matrix was built. |
 | `SUMMARY` | `info` | Informational message | Spec 11.1 Informational: dataset dimensions are a neutral observation with no current defect. |
 
 ## Task scope and mandatory prerequisites

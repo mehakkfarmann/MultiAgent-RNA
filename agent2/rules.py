@@ -428,6 +428,19 @@ _rule(
         "implemented and assessed before V13 is cleared"
     ),
 )
+_rule(
+    "DESIGN-MODEL-004",
+    "Design matrix dimensions, rank and residual degrees of freedom match R",
+    "BLOCK",
+    "check_design_matrix_r",
+    "analysis configuration",
+    (
+        "metadata columns are typed explicitly, rows align to the count-matrix "
+        "sample order without dropping rows, model.matrix() uses the declared "
+        "formula, QR rank is not below the column count and residual df is "
+        "positive"
+    ),
+)
 
 # Checks that cannot run in count-matrix v1 are documented, not hidden.
 _rule(
@@ -500,6 +513,14 @@ CODE_TO_RULE: dict[str, str] = {
     "FORMULA_UNKNOWN_COLUMN": "DESIGN-MODEL-002",
     "FORMULA_MISSING_VALUE": "DESIGN-MODEL-002",
     "FORMULA_NONFINITE_VALUE": "DESIGN-MODEL-002",
+    "COLUMN_TYPE_UNDECLARED": "DESIGN-MODEL-004",
+    "COLUMN_TYPE_UNKNOWN_COLUMN": "DESIGN-MODEL-004",
+    "DESIGN_NUMERIC_INVALID": "DESIGN-MODEL-004",
+    "DESIGN_SAMPLE_MISMATCH": "DESIGN-MODEL-004",
+    "DESIGN_MATRIX_FAILED": "DESIGN-MODEL-004",
+    "DESIGN_MATRIX_RANK_DEFICIENT": "DESIGN-MODEL-004",
+    "DESIGN_MATRIX_NO_RESIDUAL_DF": "DESIGN-MODEL-004",
+    "DESIGN_MATRIX_RANK_UNSTABLE": "DESIGN-MODEL-004",
 }
 
 

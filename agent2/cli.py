@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 from . import r_bridge
 from .checks import (
@@ -120,6 +120,15 @@ def _guard_direct(
         return False, None
 
 
+def _format_items(prefix: str, items: Iterable[str]) -> str:
+    values = list(items)
+    shown = values[:5]
+    suffix = ""
+    if len(values) > 5:
+        suffix = f"; ... and {len(values) - 5} more"
+    return f"{prefix}: {'; '.join(shown)}{suffix}"
+
+
 def _write_outputs(
     result: AuditResult,
     out: Path,
@@ -130,6 +139,7 @@ def _write_outputs(
     verdict: str | None = None,
     identity_manifest: Path | str | None = None,
     r_environment: dict[str, Any] | None = None,
+    design_matrix: dict[str, Any] | None = None,
 ) -> tuple[Path, Path, dict]:
     audit = build_audit(
         result,
@@ -140,6 +150,7 @@ def _write_outputs(
         verdict=verdict,
         identity_manifest=identity_manifest,
         r_environment=r_environment,
+        design_matrix=design_matrix,
     )
     audit_path = write_audit(audit, out)
     report_path = write_report(audit, out)
@@ -218,6 +229,7 @@ def run(
     outlier_mad: float | None = None,
     design_formula: str | None = None,
     rscript_path: str | None = None,
+    column_types: Mapping[str, str] | None = None,
     identity_manifest: Path | str | None = None,
 ) -> int:
     out = Path(out_dir)
@@ -249,6 +261,7 @@ def run(
                     outlier_mad,
                     design_formula,
                     rscript_path,
+                    column_types,
                 )
             ):
                 raise ConfigError(
@@ -267,6 +280,7 @@ def run(
                 outlier_mad=outlier_mad,
                 design_formula=design_formula,
                 rscript_path=rscript_path,
+                column_types=column_types,
             )
     except ConfigError as exc:
         return _write_error(
@@ -312,6 +326,7 @@ def _run(
 
     result = AuditResult()
     r_environment: dict[str, Any] | None = None
+    design_matrix_record: dict[str, Any] | None = None
 
     if has_verified_adapter(config.analysis_type):
         result.record_check(
@@ -336,7 +351,9 @@ def _run(
     if config.design_formula is not None:
         discovery = r_bridge.discover_rscript(config.rscript_path)
         formula_first_issue = len(result.issues)
+        formula_state = "ok"
         if not discovery.available:
+            formula_state = "unavailable"
             result.not_performed(
                 "DESIGN-MODEL-002",
                 (
@@ -350,6 +367,7 @@ def _run(
             config.analysis_type == "deseq2"
             and not discovery.deseq2_available
         ):
+            formula_state = "deseq2_unavailable"
             result.not_performed(
                 "DESIGN-MODEL-002",
                 (
@@ -361,6 +379,7 @@ def _run(
                 status="UNVERIFIED",
             )
         elif len(md) == 0 or len(md.columns) == 0:
+            formula_state = "empty"
             result.not_performed(
                 "DESIGN-MODEL-002",
                 (
@@ -393,6 +412,7 @@ def _run(
                     observed=observed,
                 )
             elif validation.status == "rejected":
+                formula_state = "rejected"
                 result.add(
                     "blocking",
                     validation.error_code or "FORMULA_UNSAFE",
@@ -416,6 +436,7 @@ def _run(
                     ),
                 )
             else:
+                formula_state = "helper_error"
                 discovery.status = "unavailable"
                 discovery.error = (
                     f"R formula helper failed: {validation.message}"
@@ -430,12 +451,267 @@ def _run(
                     status="UNVERIFIED",
                 )
         r_environment = discovery.to_dict()
+
+        matrix_first_issue = len(result.issues)
+        if formula_state == "unavailable":
+            result.not_performed(
+                "DESIGN-MODEL-004",
+                (
+                    "Design matrix check not performed because Rscript is "
+                    "unavailable: "
+                    f"{discovery.error or 'no verified Rscript candidate found.'}"
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        elif formula_state == "deseq2_unavailable":
+            result.not_performed(
+                "DESIGN-MODEL-004",
+                (
+                    "Design matrix check not performed because the verified R "
+                    "environment is incomplete: DESeq2 is not available in the "
+                    f"R installation at '{discovery.rscript_path}'."
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        elif formula_state == "empty":
+            result.not_performed(
+                "DESIGN-MODEL-004",
+                (
+                    "Design matrix check not performed because the metadata "
+                    "table has no rows or columns."
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        elif formula_state == "rejected":
+            result.not_performed(
+                "DESIGN-MODEL-004",
+                (
+                    "Design matrix check not performed because the design "
+                    "formula was rejected by DESIGN-MODEL-002 before evaluation."
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        elif formula_state == "helper_error":
+            result.not_performed(
+                "DESIGN-MODEL-004",
+                (
+                    "Design matrix check not performed because the R formula "
+                    "helper failed."
+                ),
+                affected="analysis configuration",
+                status="UNVERIFIED",
+            )
+        else:
+            matrix_result = r_bridge.build_design_matrix(
+                config.design_formula,
+                md,
+                discovery,
+                column_types=config.column_types,
+                sample_ids=matrix_sample_ids(counts),
+            )
+            if matrix_result.status == "ok":
+                design_matrix_record = {
+                    "design_formula": config.design_formula,
+                    "reduced_formula": None,
+                    "engine": "R",
+                    "engine_version": (
+                        matrix_result.r_version or discovery.r_version
+                    ),
+                    "r_platform": (
+                        matrix_result.r_platform or discovery.r_platform
+                    ),
+                    "test_type": "fixed_design_rank_qr",
+                    "sample_order": list(matrix_result.sample_order),
+                    "n": matrix_result.n,
+                    "p": matrix_result.p,
+                    "rank": matrix_result.rank,
+                    "residual_df": matrix_result.residual_df,
+                    "coefficient_names": list(
+                        matrix_result.coefficient_names
+                    ),
+                    "factor_levels": {
+                        name: list(levels)
+                        for name, levels in matrix_result.factor_levels.items()
+                    },
+                    "reference_levels": dict(
+                        matrix_result.reference_levels
+                    ),
+                    "symbol_types": dict(matrix_result.symbol_types),
+                    "symbol_declarations": dict(
+                        matrix_result.symbol_declarations
+                    ),
+                    "contrast_coding": matrix_result.contrast_coding,
+                    "contrast": None,
+                    "adjustment_family": None,
+                    "offsets": [],
+                    "rank_tolerance": matrix_result.rank_tolerance,
+                    "unstable_rank": matrix_result.unstable_rank,
+                    "qr_method": matrix_result.qr_method,
+                    "scaling": matrix_result.scaling,
+                    "units": matrix_result.units,
+                }
+                n = matrix_result.n
+                p = matrix_result.p
+                rank = matrix_result.rank
+                residual_df = matrix_result.residual_df
+                if rank < p:
+                    result.add(
+                        "blocking",
+                        "DESIGN_MATRIX_RANK_DEFICIENT",
+                        _format_items(
+                            (
+                                f"Design matrix is rank deficient: rank={rank} "
+                                f"< p={p} columns (n={n}, "
+                                f"residual_df={residual_df}); the requested "
+                                "model effects are not jointly estimable"
+                            ),
+                            matrix_result.coefficient_names,
+                        )
+                        + ".",
+                        (
+                            "Drop redundant or confounded terms from the "
+                            "declared formula after review, or add independent "
+                            "observations; the validator never changes the "
+                            "formula or data."
+                        ),
+                        affected="analysis configuration",
+                        observed=(
+                            f"R model.matrix() and QR rank: n={n}, p={p}, "
+                            f"rank={rank}, residual_df={residual_df}."
+                        ),
+                    )
+                if residual_df == 0:
+                    result.add(
+                        "blocking",
+                        "DESIGN_MATRIX_NO_RESIDUAL_DF",
+                        (
+                            "Design matrix has no residual degrees of freedom: "
+                            f"n={n}, rank={rank}, residual_df=0 (p={p}); "
+                            "dispersion estimation and standard fixed-design "
+                            "inference require positive residual df."
+                        ),
+                        (
+                            "Add independent replicates or simplify the model "
+                            "only after review; the validator does not silently "
+                            "change the formula or data."
+                        ),
+                        affected="analysis configuration",
+                        observed=f"n - rank = {n} - {rank} = 0.",
+                    )
+                if matrix_result.unstable_rank:
+                    result.add(
+                        "info",
+                        "DESIGN_MATRIX_RANK_UNSTABLE",
+                        (
+                            "Rank decision is unstable around tolerance "
+                            f"{matrix_result.rank_tolerance:g}: rank={rank} "
+                            f"for n={n}, p={p}, residual_df={residual_df} "
+                            "changes under a factor-of-10 tolerance probe. "
+                            "Review near-boundary column scaling or "
+                            "collinearity before relying on rank."
+                        ),
+                        (
+                            "Review column scaling, near-collinearity and the "
+                            "recorded rank tolerance; do not change the "
+                            "formula automatically."
+                        ),
+                        status="POTENTIAL",
+                        affected="analysis configuration",
+                        observed="QR rank changed under the sensitivity probe.",
+                    )
+                result.record_check(
+                    "DESIGN-MODEL-004",
+                    matrix_first_issue,
+                    affected="analysis configuration",
+                    observed=(
+                        f"R model.matrix() and QR rank: n={n}, p={p}, "
+                        f"rank={rank}, residual_df={residual_df}."
+                    ),
+                )
+            elif matrix_result.status == "rejected":
+                code = matrix_result.error_code or "DESIGN_MATRIX_FAILED"
+                suggestions = {
+                    "COLUMN_TYPE_UNDECLARED": (
+                        "Declare the numeric-looking column as factor or "
+                        "numeric in column_types or with --column-type "
+                        "COLUMN=TYPE; the validator will not guess."
+                    ),
+                    "COLUMN_TYPE_UNKNOWN_COLUMN": (
+                        "Remove or correct unknown column names in "
+                        "column_types; every declared column must exist in the "
+                        "metadata."
+                    ),
+                    "DESIGN_NUMERIC_INVALID": (
+                        "Fix invalid, missing or non-finite values in the "
+                        "declared numeric column before matrix construction; "
+                        "no values are invented or changed."
+                    ),
+                    "DESIGN_SAMPLE_MISMATCH": (
+                        "Reconcile metadata sample_id values with the "
+                        "count-matrix sample columns; rows are never dropped "
+                        "silently."
+                    ),
+                    "DESIGN_MATRIX_FAILED": (
+                        "Review the declared formula and typed columns for the "
+                        "error reported by R model.matrix(); the formula is "
+                        "never changed automatically."
+                    ),
+                    "FORMULA_MISSING_VALUE": (
+                        "Fix missing or placeholder values in formula columns "
+                        "before matrix construction; no values are invented "
+                        "or changed."
+                    ),
+                    "FORMULA_NONFINITE_VALUE": (
+                        "Fix non-finite values in formula columns before "
+                        "matrix construction; no values are invented or "
+                        "changed."
+                    ),
+                }
+                result.add(
+                    "blocking",
+                    code,
+                    matrix_result.message,
+                    suggestions.get(
+                        code,
+                        (
+                            "Fix the reported design-matrix input problem and "
+                            "rerun; no values or formulas are changed "
+                            "automatically."
+                        ),
+                    ),
+                    affected="analysis configuration",
+                    observed=matrix_result.message,
+                )
+                result.record_check(
+                    "DESIGN-MODEL-004",
+                    matrix_first_issue,
+                    affected="analysis configuration",
+                    observed=(
+                        "Design matrix rejected before construction: "
+                        f"{matrix_result.message}"
+                    ),
+                )
+            else:
+                result.not_performed(
+                    "DESIGN-MODEL-004",
+                    (
+                        "Design matrix check not performed because the R "
+                        f"helper failed: {matrix_result.message}"
+                    ),
+                    affected="analysis configuration",
+                    status="UNVERIFIED",
+                )
+
         result.not_performed(
             "DESIGN-MODEL-003",
             (
-                "V13 is not cleared: Step 1a checked R/DESeq2 availability "
-                "and formula syntax only; rank, residual df, contrast "
-                "estimability and nested LRT checks are not implemented."
+                "V13 is not cleared: Step 2 checked design-matrix dimensions, "
+                "rank and residual df only; contrast estimability and nested "
+                "LRT checks are not implemented."
             ),
             affected="analysis configuration",
             status="UNVERIFIED",
@@ -1188,6 +1464,7 @@ def _run(
         config=config,
         identity_manifest=identity_manifest,
         r_environment=r_environment,
+        design_matrix=design_matrix_record,
     )
 
     if result.errors:
@@ -1289,6 +1566,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Configured Rscript executable path; otherwise RSCRIPT then PATH.",
     )
     parser.add_argument(
+        "--column-type",
+        dest="column_types",
+        action="append",
+        metavar="COLUMN=TYPE",
+        help=(
+            "Declare a metadata column as factor or numeric for the design "
+            "matrix; repeat for each column."
+        ),
+    )
+    parser.add_argument(
         "--identity-manifest",
         help=(
             "Trusted genes-by-samples TSV identity manifest built from "
@@ -1296,6 +1583,22 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    column_types: Any = None
+    if args.column_types is not None:
+        parsed_types: dict[str, str] = {}
+        valid = True
+        for item in args.column_types:
+            if "=" not in item:
+                valid = False
+                break
+            name, kind = item.split("=", 1)
+            name = name.strip()
+            kind = kind.strip()
+            if not name or not kind:
+                valid = False
+                break
+            parsed_types[name] = kind
+        column_types = parsed_types if valid else list(args.column_types)
     return run(
         Path(args.metadata),
         Path(args.counts),
@@ -1310,6 +1613,7 @@ def main(argv: list[str] | None = None) -> int:
         outlier_mad=args.outlier_mad,
         design_formula=args.design_formula,
         rscript_path=args.rscript_path,
+        column_types=column_types,
         identity_manifest=args.identity_manifest,
     )
 

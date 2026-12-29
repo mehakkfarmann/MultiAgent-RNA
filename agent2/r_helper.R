@@ -1,12 +1,13 @@
 #!/usr/bin/env Rscript
 
-# Fixed R helper for Agent 2 V13 Step 1a.
+# Fixed R helper for Agent 2 V13 Step 1a and Step 2.
 # Usage: Rscript --vanilla r_helper.R <request-file> <response-file>
 #
 # Security boundary:
 # - Formula text is parsed in R and its AST is restricted BEFORE any evaluation.
-# - This helper never calls eval(), source(), system(), or model.matrix() on
-#   user input. Formula text is only passed to parse(text = ...) and inspected.
+# - This helper never calls eval(), source() or system().
+# - Step 2 passes only the validated formula to model.matrix() on a data frame
+#   built from decoded columns, then runs qr(X, LAPACK = FALSE, tol = 1e-7).
 # - Request and response fields are hex-encoded so data cannot become R code.
 
 hex_decode <- function(x) {
@@ -425,6 +426,432 @@ encode_symbols <- function(symbols) {
   paste(vapply(symbols, hex_encode, character(1L)), collapse = ",")
 }
 
+encode_named_strings <- function(pairs) {
+  if (!length(pairs)) {
+    return("")
+  }
+  parts <- vapply(
+    names(pairs),
+    function(name) {
+      paste0(hex_encode(name), ":", hex_encode(pairs[[name]]))
+    },
+    character(1L)
+  )
+  paste(parts, collapse = ";")
+}
+
+encode_named_lists <- function(entries) {
+  if (!length(entries)) {
+    return("")
+  }
+  parts <- vapply(
+    names(entries),
+    function(name) {
+      values <- entries[[name]]
+      encoded_values <- if (length(values)) {
+        paste(vapply(values, hex_encode, character(1L)), collapse = ",")
+      } else {
+        ""
+      }
+      paste0(hex_encode(name), "=", encoded_values)
+    },
+    character(1L)
+  )
+  paste(parts, collapse = ";")
+}
+
+parse_design_request <- function(req) {
+  formula_text <- hex_decode(req$formula_hex)
+  n_cols <- suppressWarnings(as.integer(req$n_columns))
+  n_rows <- suppressWarnings(as.integer(req$n_rows))
+  if (is.na(n_cols) || n_cols < 0L || is.na(n_rows) || n_rows < 0L) {
+    stop("invalid request dimensions")
+  }
+  column_names <- character(n_cols)
+  columns <- vector("list", n_cols)
+  for (i in seq_len(n_cols)) {
+    idx <- i - 1L
+    name_key <- paste0("column_", idx, "_name_hex")
+    if (is.null(req[[name_key]])) {
+      stop(paste0("missing request key: ", name_key))
+    }
+    column_names[[i]] <- hex_decode(req[[name_key]])
+    values <- character(n_rows)
+    for (r in seq_len(n_rows)) {
+      value_key <- paste0("column_", idx, "_row_", r - 1L, "_hex")
+      if (is.null(req[[value_key]])) {
+        stop(paste0("missing request key: ", value_key))
+      }
+      values[[r]] <- hex_decode(req[[value_key]])
+    }
+    columns[[i]] <- values
+  }
+  names(columns) <- column_names
+
+  n_types <- suppressWarnings(as.integer(req$n_types))
+  if (is.na(n_types) || n_types < 0L) {
+    stop("invalid column type count")
+  }
+  column_types <- list()
+  if (n_types > 0L) {
+    for (i in seq_len(n_types)) {
+      idx <- i - 1L
+      name_key <- paste0("type_", idx, "_name_hex")
+      value_key <- paste0("type_", idx, "_value_hex")
+      if (is.null(req[[name_key]]) || is.null(req[[value_key]])) {
+        stop(paste0("missing request key: ", name_key))
+      }
+      name <- hex_decode(req[[name_key]])
+      value <- hex_decode(req[[value_key]])
+      if (!(name %in% column_names)) {
+        reject_formula(
+          "COLUMN_TYPE_UNKNOWN_COLUMN",
+          sprintf(
+            "column_types declares unknown column '%s'; it does not match any metadata column",
+            name
+          )
+        )
+      }
+      if (!(value %in% c("factor", "numeric"))) {
+        reject_formula(
+          "DESIGN_MATRIX_FAILED",
+          sprintf(
+            "column_types value for '%s' must be 'factor' or 'numeric'",
+            name
+          )
+        )
+      }
+      column_types[[name]] <- value
+    }
+  }
+
+  n_samples <- suppressWarnings(as.integer(req$n_samples))
+  if (is.na(n_samples) || n_samples < 0L) {
+    stop("invalid sample count")
+  }
+  sample_ids <- character(n_samples)
+  if (n_samples > 0L) {
+    for (i in seq_len(n_samples)) {
+      key <- paste0("sample_", i - 1L, "_hex")
+      if (is.null(req[[key]])) {
+        stop(paste0("missing request key: ", key))
+      }
+      sample_ids[[i]] <- hex_decode(req[[key]])
+    }
+  }
+
+  list(
+    formula_text = formula_text,
+    n_cols = n_cols,
+    n_rows = n_rows,
+    column_names = column_names,
+    columns = columns,
+    column_types = column_types,
+    sample_ids = sample_ids
+  )
+}
+
+build_design_matrix_core <- function(req, symbols) {
+  parsed_request <- parse_design_request(req)
+  columns <- parsed_request$columns
+  column_types <- parsed_request$column_types
+  sample_ids <- parsed_request$sample_ids
+  n_rows <- parsed_request$n_rows
+
+  if (!("sample_id" %in% parsed_request$column_names)) {
+    reject_formula(
+      "DESIGN_SAMPLE_MISMATCH",
+      paste0(
+        "Metadata table has no sample_id column, so modeling rows cannot be ",
+        "matched to count-matrix columns; rows are not dropped automatically"
+      )
+    )
+  }
+  metadata_ids <- columns[["sample_id"]]
+  duplicate_metadata <- unique(metadata_ids[duplicated(metadata_ids)])
+  if (length(duplicate_metadata) > 0L) {
+    reject_formula(
+      "DESIGN_SAMPLE_MISMATCH",
+      format_items(
+        sprintf(
+          "Metadata has %d duplicate sample_id value(s); rows are not dropped automatically",
+          length(duplicate_metadata)
+        ),
+        duplicate_metadata
+      )
+    )
+  }
+  duplicate_samples <- unique(sample_ids[duplicated(sample_ids)])
+  if (length(duplicate_samples) > 0L) {
+    reject_formula(
+      "DESIGN_SAMPLE_MISMATCH",
+      format_items(
+        sprintf(
+          "Count-matrix header has %d duplicate sample ID(s)",
+          length(duplicate_samples)
+        ),
+        duplicate_samples
+      )
+    )
+  }
+  missing_from_metadata <- setdiff(sample_ids, metadata_ids)
+  extra_in_metadata <- setdiff(metadata_ids, sample_ids)
+  if (length(missing_from_metadata) > 0L || length(extra_in_metadata) > 0L) {
+    parts <- character(0)
+    if (length(extra_in_metadata) > 0L) {
+      parts <- c(
+        parts,
+        format_items(
+          sprintf(
+            "%d metadata sample(s) absent from count matrix (rows are not dropped automatically)",
+            length(extra_in_metadata)
+          ),
+          extra_in_metadata
+        )
+      )
+    }
+    if (length(missing_from_metadata) > 0L) {
+      parts <- c(
+        parts,
+        format_items(
+          sprintf(
+            "%d count-matrix sample(s) missing from metadata",
+            length(missing_from_metadata)
+          ),
+          missing_from_metadata
+        )
+      )
+    }
+    reject_formula(
+      "DESIGN_SAMPLE_MISMATCH",
+      paste0("Sample alignment failed: ", paste(parts, collapse = "; "))
+    )
+  }
+  row_index <- match(sample_ids, metadata_ids)
+  for (j in seq_along(columns)) {
+    columns[[j]] <- columns[[j]][row_index]
+  }
+  sample_order <- sample_ids
+
+  model_columns <- list()
+  factor_levels <- list()
+  reference_levels <- list()
+  symbol_types <- list()
+  symbol_declarations <- list()
+
+  for (name in symbols) {
+    raw_values <- columns[[name]]
+    declaration <- if (!is.null(column_types[[name]])) {
+      column_types[[name]]
+    } else {
+      "undeclared"
+    }
+    if (identical(declaration, "numeric")) {
+      converted <- suppressWarnings(as.numeric(raw_values))
+      bad <- which(is.na(converted) | !is.finite(converted))
+      if (length(bad) > 0L) {
+        items <- vapply(
+          bad,
+          function(idx) {
+            sprintf(
+              "column '%s' row %d (sample_id '%s') value '%s'",
+              name,
+              idx,
+              sample_order[[idx]],
+              raw_values[[idx]]
+            )
+          },
+          character(1L)
+        )
+        reject_formula(
+          "DESIGN_NUMERIC_INVALID",
+          format_items(
+            sprintf(
+              paste0(
+                "Declared numeric column '%s' has %d invalid or non-finite ",
+                "value(s) that must be fixed before matrix construction"
+              ),
+              name,
+              length(bad)
+            ),
+            items
+          )
+        )
+      }
+      model_columns[[name]] <- converted
+      symbol_types[[name]] <- "numeric"
+      symbol_declarations[[name]] <- "declared_numeric"
+    } else if (identical(declaration, "factor")) {
+      values <- as.character(raw_values)
+      levels <- sort(unique(values), method = "radix")
+      model_columns[[name]] <- factor(values, levels = levels)
+      factor_levels[[name]] <- levels
+      reference_levels[[name]] <- if (length(levels) > 0L) levels[[1L]] else ""
+      symbol_types[[name]] <- "factor"
+      symbol_declarations[[name]] <- "declared_factor"
+    } else {
+      converted <- suppressWarnings(as.numeric(raw_values))
+      numeric_looking <- length(raw_values) > 0L && all(!is.na(converted))
+      if (numeric_looking) {
+        items <- vapply(
+          seq_along(raw_values),
+          function(idx) {
+            sprintf(
+              "column '%s' row %d (sample_id '%s') value '%s'",
+              name,
+              idx,
+              sample_order[[idx]],
+              raw_values[[idx]]
+            )
+          },
+          character(1L)
+        )
+        reject_formula(
+          "COLUMN_TYPE_UNDECLARED",
+          format_items(
+            sprintf(
+              paste0(
+                "Column '%s' in the design formula looks numeric (%d value(s) ",
+                "parse as numbers) but is not declared in column_types; it was ",
+                "not guessed as factor or numeric"
+              ),
+              name,
+              length(raw_values)
+            ),
+            items
+          )
+        )
+      }
+      values <- as.character(raw_values)
+      levels <- sort(unique(values), method = "radix")
+      model_columns[[name]] <- factor(values, levels = levels)
+      factor_levels[[name]] <- levels
+      reference_levels[[name]] <- if (length(levels) > 0L) levels[[1L]] else ""
+      symbol_types[[name]] <- "factor"
+      symbol_declarations[[name]] <- "default_text_factor"
+    }
+  }
+
+  model_data <- data.frame(row.names = seq_len(n_rows))
+  for (name in symbols) {
+    model_data[[name]] <- model_columns[[name]]
+  }
+
+  old_contrasts <- getOption("contrasts")
+  on.exit(options(contrasts = old_contrasts), add = TRUE)
+  options(contrasts = c("contr.treatment", "contr.poly"))
+
+  parsed_formula <- parse(text = parsed_request$formula_text, keep.source = FALSE)
+  formula_object <- parsed_formula[[1L]]
+  class(formula_object) <- "formula"
+  attr(formula_object, ".Environment") <- baseenv()
+
+  design_matrix <- tryCatch(
+    model.matrix(formula_object, data = model_data, na.action = na.fail),
+    error = function(e) {
+      reject_formula(
+        "DESIGN_MATRIX_FAILED",
+        paste0("model.matrix() failed: ", conditionMessage(e))
+      )
+    }
+  )
+  if (!is.matrix(design_matrix) || nrow(design_matrix) != n_rows) {
+    reject_formula(
+      "DESIGN_MATRIX_FAILED",
+      "model.matrix() returned a matrix with an unexpected number of rows"
+    )
+  }
+  if (!all(is.finite(design_matrix))) {
+    reject_formula(
+      "DESIGN_MATRIX_FAILED",
+      "Design matrix contains non-finite entries after model.matrix()"
+    )
+  }
+
+  n <- nrow(design_matrix)
+  p <- ncol(design_matrix)
+  rank_tolerance <- 1e-7
+  if (p == 0L) {
+    rank <- 0L
+    rank_lo <- 0L
+    rank_hi <- 0L
+  } else {
+    qr_fit <- qr(design_matrix, LAPACK = FALSE, tol = rank_tolerance)
+    rank <- as.integer(qr_fit$rank)
+    # Arbitrary engineering sensitivity probe (factor 10 either side of the
+    # project default tolerance 1e-7); not from a paper or R documentation;
+    # needs review. A rank change under this probe flags review, never an
+    # automatic rank change.
+    rank_lo <- as.integer(
+      qr(design_matrix, LAPACK = FALSE, tol = rank_tolerance / 10)$rank
+    )
+    rank_hi <- as.integer(
+      qr(design_matrix, LAPACK = FALSE, tol = rank_tolerance * 10)$rank
+    )
+  }
+  residual_df <- n - rank
+  unstable_rank <- (rank_lo != rank) || (rank_hi != rank)
+  coefficients <- if (is.null(colnames(design_matrix))) {
+    character(0)
+  } else {
+    colnames(design_matrix)
+  }
+
+  list(
+    status = "ok",
+    error_code = "",
+    message = "",
+    symbols = symbols,
+    n = as.character(n),
+    p = as.character(p),
+    rank = as.character(rank),
+    residual_df = as.character(residual_df),
+    coefficient_names = coefficients,
+    sample_order = sample_order,
+    factor_levels = factor_levels,
+    reference_levels = reference_levels,
+    symbol_types = symbol_types,
+    symbol_declarations = symbol_declarations,
+    contrast_coding = "contr.treatment",
+    rank_tolerance = format(rank_tolerance, scientific = FALSE),
+    unstable_rank = unstable_rank,
+    qr_method = "qr(X, LAPACK=FALSE, tol=1e-7)",
+    scaling = "none; columns used as supplied, no centering or standardization",
+    units = "unitless design-matrix coding derived from declared metadata columns"
+  )
+}
+
+build_design_matrix_request <- function(req) {
+  validation <- validate_formula_request(req)
+  if (!identical(validation$status, "ok")) {
+    return(list(
+      status = validation$status,
+      error_code = validation$error_code,
+      message = validation$message,
+      symbols = validation$symbols
+    ))
+  }
+  tryCatch(
+    build_design_matrix_core(req, validation$symbols),
+    formula_rejection = function(e) {
+      list(
+        status = "rejected",
+        error_code = e$code,
+        message = conditionMessage(e),
+        symbols = validation$symbols
+      )
+    },
+    error = function(e) {
+      list(
+        status = "error",
+        error_code = "HELPER_INTERNAL_ERROR",
+        message = conditionMessage(e),
+        symbols = validation$symbols
+      )
+    }
+  )
+}
+
 main <- function() {
   args <- commandArgs(trailingOnly = TRUE)
   if (length(args) != 2L) {
@@ -458,6 +885,71 @@ main <- function() {
           base_fields
         )
         write_response(response_path, fields)
+        return(0L)
+      }
+      if (identical(action, "build_design_matrix")) {
+        base_fields <- c(
+          runtime_fields,
+          list(deseq2_available = "not_checked", deseq2_version_hex = "")
+        )
+        built <- build_design_matrix_request(req)
+        if (identical(built$status, "ok")) {
+          fields <- c(
+            list(
+              status = "ok",
+              smoke_ok = "true",
+              formula_valid = "true",
+              error_code = "",
+              message_hex = "",
+              symbols_hex = encode_symbols(built$symbols),
+              n = built$n,
+              p = built$p,
+              rank = built$rank,
+              residual_df = built$residual_df,
+              coefficient_names_hex = encode_symbols(built$coefficient_names),
+              sample_order_hex = encode_symbols(built$sample_order),
+              factor_levels_hex = encode_named_lists(built$factor_levels),
+              reference_levels_hex = encode_named_strings(built$reference_levels),
+              symbol_types_hex = encode_named_strings(built$symbol_types),
+              symbol_declarations_hex = encode_named_strings(built$symbol_declarations),
+              contrast_coding_hex = hex_encode(built$contrast_coding),
+              rank_tolerance = built$rank_tolerance,
+              unstable_rank = if (isTRUE(built$unstable_rank)) "true" else "false",
+              qr_method_hex = hex_encode(built$qr_method),
+              scaling_hex = hex_encode(built$scaling),
+              units_hex = hex_encode(built$units)
+            ),
+            base_fields
+          )
+          write_response(response_path, fields)
+        } else if (identical(built$status, "rejected")) {
+          fields <- c(
+            list(
+              status = "rejected",
+              smoke_ok = "true",
+              formula_valid = "false",
+              symbols_hex = encode_symbols(built$symbols),
+              error_code = built$error_code,
+              message_hex = hex_encode(built$message)
+            ),
+            base_fields
+          )
+          write_response(response_path, fields)
+        } else {
+          fields <- c(
+            list(
+              status = "error",
+              smoke_ok = "true",
+              formula_valid = "false",
+              symbols_hex = encode_symbols(built$symbols),
+              error_code = built$error_code,
+              message_hex = hex_encode(built$message)
+            ),
+            base_fields
+          )
+          write_response(response_path, fields)
+          return(1L)
+        }
         return(0L)
       }
       if (!identical(action, "validate_formula")) {

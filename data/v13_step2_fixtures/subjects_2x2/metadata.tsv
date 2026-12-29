@@ -1,0 +1,9 @@
+sample_id	condition	biological_replicate_id	subject_id	organism	genome	library_layout	strandedness	batch	tissue	sex	group	ind
+S1_control	control	S1	S1	human	GRCh38	paired	reverse	batch1	lung	female	G1	1
+S1_treated	treated	S1	S1	human	GRCh38	paired	reverse	batch1	lung	female	G1	1
+S2_control	control	S2	S2	human	GRCh38	paired	reverse	batch2	lung	female	G1	2
+S2_treated	treated	S2	S2	human	GRCh38	paired	reverse	batch2	lung	female	G1	2
+S3_control	control	S3	S3	human	GRCh38	paired	reverse	batch1	lung	female	G2	1
+S3_treated	treated	S3	S3	human	GRCh38	paired	reverse	batch1	lung	female	G2	1
+S4_control	control	S4	S4	human	GRCh38	paired	reverse	batch2	lung	female	G2	2
+S4_treated	treated	S4	S4	human	GRCh38	paired	reverse	batch2	lung	female	G2	2

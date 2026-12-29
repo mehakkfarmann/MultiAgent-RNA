@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 import pandas as pd
 
@@ -70,6 +70,34 @@ class FormulaValidation:
     error_code: str | None
     symbols: tuple[str, ...] = ()
     message: str = ""
+
+
+@dataclass(frozen=True)
+class DesignMatrixResult:
+    """Structured result of R model.matrix() plus non-LAPACK QR rank."""
+
+    status: str
+    error_code: str | None = None
+    message: str = ""
+    symbols: tuple[str, ...] = ()
+    r_version: str | None = None
+    r_platform: str | None = None
+    n: int | None = None
+    p: int | None = None
+    rank: int | None = None
+    residual_df: int | None = None
+    coefficient_names: tuple[str, ...] = ()
+    sample_order: tuple[str, ...] = ()
+    factor_levels: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    reference_levels: Mapping[str, str] = field(default_factory=dict)
+    symbol_types: Mapping[str, str] = field(default_factory=dict)
+    symbol_declarations: Mapping[str, str] = field(default_factory=dict)
+    contrast_coding: str = ""
+    rank_tolerance: float = 1e-7
+    unstable_rank: bool = False
+    qr_method: str = ""
+    scaling: str = ""
+    units: str = ""
 
 
 def _encode_hex(value: str) -> str:
@@ -395,3 +423,193 @@ def validate_formula(
         symbols=symbols,
         message=message or "R helper returned an error response.",
     )
+
+
+def _decode_hex_list(value: str | None) -> tuple[str, ...]:
+    if not value:
+        return ()
+    return tuple(_decode_hex(part) for part in value.split(",") if part)
+
+
+def _decode_named_strings(value: str | None) -> dict[str, str]:
+    result: dict[str, str] = {}
+    if not value:
+        return result
+    for entry in value.split(";"):
+        if not entry:
+            continue
+        if ":" not in entry:
+            raise ValueError("Malformed named-string helper response field")
+        name_hex, value_hex = entry.split(":", 1)
+        result[_decode_hex(name_hex)] = _decode_hex(value_hex)
+    return result
+
+
+def _decode_named_lists(value: str | None) -> dict[str, tuple[str, ...]]:
+    result: dict[str, tuple[str, ...]] = {}
+    if not value:
+        return result
+    for entry in value.split(";"):
+        if not entry:
+            continue
+        if "=" not in entry:
+            raise ValueError("Malformed named-list helper response field")
+        name_hex, values_hex = entry.split("=", 1)
+        levels = tuple(
+            _decode_hex(part) for part in values_hex.split(",") if part
+        )
+        result[_decode_hex(name_hex)] = levels
+    return result
+
+
+def build_design_matrix(
+    formula: str,
+    metadata: pd.DataFrame,
+    discovery: RDiscovery,
+    *,
+    column_types: Mapping[str, str] | None = None,
+    sample_ids: Iterable[str] | None = None,
+    timeout: float | None = None,
+) -> DesignMatrixResult:
+    """Ask the R helper to build model.matrix() and compute QR rank/residual df."""
+    if not discovery.available or not discovery.rscript_path:
+        return DesignMatrixResult(
+            status="error",
+            error_code="R_BRIDGE_UNAVAILABLE",
+            message=discovery.error or "Rscript is not available",
+        )
+    if sample_ids is None:
+        if "sample_id" in metadata.columns:
+            resolved_sample_ids = [
+                str(value) for value in metadata["sample_id"].tolist()
+            ]
+        else:
+            resolved_sample_ids = []
+    else:
+        resolved_sample_ids = [str(value) for value in sample_ids]
+
+    columns = [str(column) for column in metadata.columns]
+    fields: dict[str, Any] = {
+        "action": "build_design_matrix",
+        "formula_hex": _encode_hex(formula),
+        "n_columns": len(columns),
+        "n_rows": len(metadata),
+        "n_placeholders": len(PLACEHOLDER_VALUES),
+    }
+    encoded_placeholders = sorted(
+        placeholder.casefold() for placeholder in PLACEHOLDER_VALUES
+    )
+    for index, placeholder in enumerate(encoded_placeholders):
+        fields[f"placeholder_{index}_hex"] = _encode_hex(placeholder)
+    for column_index, column in enumerate(columns):
+        fields[f"column_{column_index}_name_hex"] = _encode_hex(column)
+        series = metadata.iloc[:, column_index]
+        for row_index, value in enumerate(series.tolist()):
+            text = "" if pd.isna(value) else str(value)
+            fields[f"column_{column_index}_row_{row_index}_hex"] = _encode_hex(
+                text
+            )
+    declared_types = dict(
+        sorted(
+            (str(name), str(kind))
+            for name, kind in (column_types or {}).items()
+        )
+    )
+    fields["n_types"] = len(declared_types)
+    for index, (name, kind) in enumerate(declared_types.items()):
+        fields[f"type_{index}_name_hex"] = _encode_hex(name)
+        fields[f"type_{index}_value_hex"] = _encode_hex(kind)
+    fields["n_samples"] = len(resolved_sample_ids)
+    for index, sample_id in enumerate(resolved_sample_ids):
+        fields[f"sample_{index}_hex"] = _encode_hex(sample_id)
+
+    response, error = invoke_helper(
+        discovery.rscript_path, fields, timeout=timeout
+    )
+    if error is not None:
+        return DesignMatrixResult(
+            status="error",
+            error_code="R_HELPER_FAILURE",
+            message=error,
+        )
+    if response is None:
+        return DesignMatrixResult(
+            status="error",
+            error_code="R_HELPER_FAILURE",
+            message="R helper returned no response",
+        )
+    try:
+        status = response.get("status", "error")
+        error_code = response.get("error_code") or None
+        message = _decode_hex(response.get("message_hex"))
+        symbols = _decode_hex_list(response.get("symbols_hex", ""))
+        r_version = _decode_hex(response.get("r_version_hex")) or None
+        r_platform = _decode_hex(response.get("r_platform_hex")) or None
+        if status == "rejected":
+            return DesignMatrixResult(
+                status="rejected",
+                error_code=error_code or "DESIGN_MATRIX_FAILED",
+                message=message
+                or "Design matrix request was rejected by the R helper.",
+                symbols=symbols,
+                r_version=r_version,
+                r_platform=r_platform,
+            )
+        if status != "ok":
+            return DesignMatrixResult(
+                status="error",
+                error_code=error_code or "R_HELPER_FAILURE",
+                message=message or "R helper returned an error response.",
+                symbols=symbols,
+                r_version=r_version,
+                r_platform=r_platform,
+            )
+
+        def _int_field(key: str) -> int:
+            raw = response.get(key)
+            if raw is None or raw == "":
+                raise ValueError(f"missing integer response field: {key}")
+            return int(raw)
+
+        raw_tolerance = response.get("rank_tolerance", "")
+        rank_tolerance = float(raw_tolerance) if raw_tolerance else 1e-7
+        return DesignMatrixResult(
+            status="ok",
+            error_code=None,
+            message=message,
+            symbols=symbols,
+            r_version=r_version,
+            r_platform=r_platform,
+            n=_int_field("n"),
+            p=_int_field("p"),
+            rank=_int_field("rank"),
+            residual_df=_int_field("residual_df"),
+            coefficient_names=_decode_hex_list(
+                response.get("coefficient_names_hex")
+            ),
+            sample_order=_decode_hex_list(response.get("sample_order_hex")),
+            factor_levels=_decode_named_lists(
+                response.get("factor_levels_hex")
+            ),
+            reference_levels=_decode_named_strings(
+                response.get("reference_levels_hex")
+            ),
+            symbol_types=_decode_named_strings(
+                response.get("symbol_types_hex")
+            ),
+            symbol_declarations=_decode_named_strings(
+                response.get("symbol_declarations_hex")
+            ),
+            contrast_coding=_decode_hex(response.get("contrast_coding_hex")),
+            rank_tolerance=rank_tolerance,
+            unstable_rank=response.get("unstable_rank") == "true",
+            qr_method=_decode_hex(response.get("qr_method_hex")),
+            scaling=_decode_hex(response.get("scaling_hex")),
+            units=_decode_hex(response.get("units_hex")),
+        )
+    except (TypeError, ValueError) as exc:
+        return DesignMatrixResult(
+            status="error",
+            error_code="R_HELPER_RESPONSE_INVALID",
+            message=str(exc),
+        )

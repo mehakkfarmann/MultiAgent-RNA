@@ -88,6 +88,7 @@ ANALYSIS_ONLY_RULES = frozenset(
         "DESIGN-MODEL-001",  # verified analysis adapter
         "DESIGN-MODEL-002",  # R formula restriction / bridge
         "DESIGN-MODEL-003",  # V13 remaining model-matrix/contrast work
+        "DESIGN-MODEL-004",  # R design-matrix dimensions, rank and residual df
     }
 )
 
@@ -384,6 +385,68 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "contains a non-finite value, so the requested model cannot be evaluated "
         "reliably.",
     ),
+    (
+        "COLUMN_TYPE_UNDECLARED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: a formula column looks numeric but has no declared "
+        "factor/numeric type, so the model matrix coding is ambiguous and the "
+        "validator will not guess it.",
+    ),
+    (
+        "COLUMN_TYPE_UNKNOWN_COLUMN",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: column_types declares a column absent from the "
+        "metadata, so the declared model matrix cannot be built as configured.",
+    ),
+    (
+        "DESIGN_NUMERIC_INVALID",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical and section 8.2: a declared numeric covariate has "
+        "missing, non-numeric or non-finite values, so the model matrix is not "
+        "defined before construction.",
+    ),
+    (
+        "DESIGN_SAMPLE_MISMATCH",
+        "blocking",
+    ): (
+        MAJOR,
+        "Spec 11.1 Major and section 8.2: metadata rows and count-matrix sample "
+        "columns disagree or are duplicated, putting modeled observation "
+        "identity and order in doubt until reconciled.",
+    ),
+    (
+        "DESIGN_MATRIX_FAILED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: R model.matrix() could not construct the declared "
+        "design matrix, so reliable fixed-design inference is impossible with "
+        "the supplied data.",
+    ),
+    (
+        "DESIGN_MATRIX_RANK_DEFICIENT",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical and section 8: the design matrix QR rank is below "
+        "its column count, so the requested model effects are not jointly "
+        "estimable with current inputs.",
+    ),
+    (
+        "DESIGN_MATRIX_NO_RESIDUAL_DF",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical and section 8: n - rank equals zero, so dispersion "
+        "estimation and standard fixed-design inference have no residual "
+        "degrees of freedom.",
+    ),
     # ----------------------------------------------------------- warnings
     (
         "WHITESPACE",
@@ -601,6 +664,15 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "independent units, a useful positive observation with no current defect.",
     ),
     (
+        "DESIGN_MATRIX_RANK_UNSTABLE",
+        "info",
+    ): (
+        WARNING,
+        "Spec 11.1 Warning and section 8.2: the QR rank changes under a "
+        "sensitivity probe around the recorded tolerance, so the rank decision "
+        "needs review even though the matrix was built.",
+    ),
+    (
         "SUMMARY",
         "info",
     ): (
@@ -697,6 +769,7 @@ def task_specs(config: Any) -> tuple[dict[str, Any], ...]:
     if getattr(config, "design_formula", None):
         model_groups: tuple[tuple[str, ...], ...] = (
             ("DESIGN-MODEL-002",),
+            ("DESIGN-MODEL-004",),
             ("DESIGN-MODEL-003",),
         )
     elif getattr(config, "analysis_type", None) == "deseq2":
