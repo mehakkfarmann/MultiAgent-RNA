@@ -247,7 +247,7 @@ def test_meta_na_001_blocks_blank_pairing_variable(tmp_path):
             "tpm",
             "limma_processed",
             True,
-            0,
+            1,
             "DATA-INPUT-001",
             BASELINE | {"PROCESSING-001"},
             "REVIEW",
@@ -313,6 +313,9 @@ def test_data_input_001_compares_declared_and_observed(
     )
     code, audit, _ = run_case(md, counts, tmp_path, config)
     assert code == expected_code
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert rule_ids(audit) == expected_rule_set
     issue = issues_for(audit, expected_rule)[0]
     assert issue["severity"] == expected_severity

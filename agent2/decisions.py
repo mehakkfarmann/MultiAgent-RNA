@@ -772,7 +772,7 @@ def task_specs(config: Any) -> tuple[dict[str, Any], ...]:
             ("DESIGN-MODEL-004",),
             ("DESIGN-MODEL-003",),
         )
-    elif getattr(config, "analysis_type", None) == "deseq2":
+    elif getattr(config, "analysis_type", None) in {"deseq2", "limma_processed"}:
         model_groups = (("DESIGN-MODEL-003",),)
     else:
         model_groups = ()

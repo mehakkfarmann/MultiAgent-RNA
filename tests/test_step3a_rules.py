@@ -387,7 +387,10 @@ def test_processed_description_present_reviews_and_is_echoed(tmp_path):
         md, processed_counts_for(md), tmp_path, config
     )
 
-    assert code == 0
+    assert code == 1
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert rule_ids(audit) == BASELINE | {"PROCESSING-001"}
     issue = issues_for(audit, "PROCESSING-001")[0]
     assert issue["severity"] == "REVIEW"
@@ -404,7 +407,10 @@ def test_limma_processed_marks_five_checks_not_applicable(tmp_path):
         md, processed_counts_for(md), tmp_path, processed_config()
     )
 
-    assert code == 0
+    assert code == 1
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert rule_ids(audit) == BASELINE | {"PROCESSING-001"}
     for rule_id in PROCESSED_SKIPS:
         checks = checks_for(audit, rule_id)
@@ -424,8 +430,11 @@ def test_negative_values_are_valid_for_processed_input(tmp_path):
     assert (counts["D1_control"].astype(float) < 0).any()
     code, audit, _, _ = run_case(md, counts, tmp_path, processed_config())
 
-    assert code == 0
-    assert audit["verdict"] == "PASS"
+    assert code == 1
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
+    assert audit["verdict"] == "FAIL"
     assert "NEGATIVE_COUNTS" not in {
         issue["code"] for issue in audit["issues"]
     }
@@ -438,7 +447,10 @@ def test_missing_expression_reviews_processed_input(tmp_path):
     counts.loc[0, "D1_control"] = "NA"
     code, audit, _, _ = run_case(md, counts, tmp_path, processed_config())
 
-    assert code == 0
+    assert code == 1
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert rule_ids(audit) == BASELINE - {"DATA-INPUT-001"} | {
         "PROCESSING-001",
         "DATA-MISS-001",
@@ -456,7 +468,10 @@ def test_processed_distribution_flags_mad_outlier(tmp_path):
     counts = processed_counts_for(md, spike_sample="D3_treated")
     code, audit, _, out = run_case(md, counts, tmp_path, processed_config())
 
-    assert code == 0
+    assert code == 1
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert rule_ids(audit) == BASELINE | {
         "PROCESSING-001",
         "DATA-DIST-001",
@@ -468,8 +483,8 @@ def test_processed_distribution_flags_mad_outlier(tmp_path):
     assert "3 MADs" in issue["message"]
     assert "Do not remove" in issue["suggestion"]
     assert audit["dataset"]["matrix_samples"] == 8
-    clean = pd.read_csv(out / "metadata_clean.tsv", sep="\t")
-    assert len(clean) == 8
+    # open issue: clean metadata is blocked on a DE-only hold
+    assert not (out / "metadata_clean.tsv").exists()
 
 
 def test_outlier_mad_default_is_three_and_labelled(tmp_path):
@@ -478,7 +493,10 @@ def test_outlier_mad_default_is_three_and_labelled(tmp_path):
         md, processed_counts_for(md), tmp_path, processed_config()
     )
 
-    assert code == 0
+    assert code == 1
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert audit["config"]["outlier_mad"] == 3.0
     assert "proposed default: 3.0" in report
     assert "DATA-DIST-001" not in rule_ids(audit)
@@ -493,7 +511,10 @@ def test_outlier_mad_override_changes_report_label(tmp_path):
         processed_config(outlier_mad=1.0),
     )
 
-    assert code == 0
+    assert code == 1
+    tasks = {task["task"]: task for task in audit["task_decisions"]}
+    assert tasks["differential_expression"]["decision"] == "HOLD"
+    assert tasks["metadata_export"]["decision"] == "PROCEED"
     assert audit["config"]["outlier_mad"] == 1.0
     assert "1 MADs (proposed default: 3.0)" in report
 

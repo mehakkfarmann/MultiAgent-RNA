@@ -181,18 +181,21 @@ def test_cli_and_artifacts_use_pass_and_fail(tmp_path, capsys):
             config=PROCESSED_CONFIG,
             identity_manifest=manifest,
         )
-        == 0
+        == 1
     )
     stdout = capsys.readouterr().out
-    assert stdout.startswith("PASS: no blocking issues.")
+    assert stdout.startswith("FAIL: release decision Hold")
     pass_audit = json.loads(
         (tmp_path / "pass_out" / "audit.json").read_text(encoding="utf-8")
     )
     pass_report = (tmp_path / "pass_out" / "audit_report.md").read_text(
         encoding="utf-8"
     )
-    assert pass_audit["verdict"] == "PASS"
-    assert "- Verdict: **PASS**" in pass_report
+    pass_tasks = {task["task"]: task for task in pass_audit["task_decisions"]}
+    assert pass_tasks["differential_expression"]["decision"] == "HOLD"
+    assert pass_tasks["metadata_export"]["decision"] == "PROCEED"
+    assert pass_audit["verdict"] == "FAIL"
+    assert "- Verdict: **FAIL**" in pass_report
 
     bad_md = pd.concat([md, md.iloc[[0]]], ignore_index=True)
     metadata_path, counts_path = write(bad_md, counts, tmp_path / "fail")

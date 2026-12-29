@@ -54,6 +54,7 @@ def test_yaml_config_is_loaded_and_recorded(tmp_path):
         "processing_description": None,
         "outlier_mad": 3.0,
         "design_formula": None,
+        "column_types": {},
         "rscript_path": None,
     }
 
