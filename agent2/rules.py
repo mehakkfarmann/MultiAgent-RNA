@@ -450,6 +450,21 @@ _rule(
     ),
 )
 
+_rule(
+    "DESIGN-CONTRAST-001",
+    "Declared contrast uses an observed factor column and two distinct groups",
+    "BLOCK",
+    "check_contrast",
+    "analysis configuration",
+    (
+        "contrast column exists in metadata and design_formula, is a "
+        "categorical factor, numerator (test group) and denominator "
+        "(reference group) are observed levels that differ, and the "
+        "denominator is used as the reference level in the design matrix; "
+        "numeric and interaction contrasts remain on hold"
+    ),
+)
+
 # Checks that cannot run in count-matrix v1 are documented, not hidden.
 _rule(
     "A2-021",
@@ -530,6 +545,13 @@ CODE_TO_RULE: dict[str, str] = {
     "DESIGN_MATRIX_RANK_DEFICIENT": "DESIGN-MODEL-004",
     "DESIGN_MATRIX_NO_RESIDUAL_DF": "DESIGN-MODEL-004",
     "DESIGN_MATRIX_RANK_UNSTABLE": "DESIGN-MODEL-004",
+    "CONTRAST_MISSING": "DESIGN-CONTRAST-001",
+    "CONTRAST_COLUMN_UNKNOWN": "DESIGN-CONTRAST-001",
+    "CONTRAST_COLUMN_NOT_IN_FORMULA": "DESIGN-CONTRAST-001",
+    "CONTRAST_NUMERIC_UNSUPPORTED": "DESIGN-CONTRAST-001",
+    "CONTRAST_INTERACTION_UNSUPPORTED": "DESIGN-CONTRAST-001",
+    "CONTRAST_NUMERATOR_EQUALS_DENOMINATOR": "DESIGN-CONTRAST-001",
+    "CONTRAST_LEVEL_UNKNOWN": "DESIGN-CONTRAST-001",
 }
 
 

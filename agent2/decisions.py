@@ -90,6 +90,7 @@ ANALYSIS_ONLY_RULES = frozenset(
         "DESIGN-MODEL-002",  # R formula restriction / bridge
         "DESIGN-MODEL-003",  # V13 remaining model-matrix/contrast work
         "DESIGN-MODEL-004",  # R design-matrix dimensions, rank and residual df
+        "DESIGN-CONTRAST-001",  # explicit contrast direction and reference level
     }
 )
 
@@ -457,6 +458,69 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "estimation and standard fixed-design inference have no residual "
         "degrees of freedom.",
     ),
+    (
+        "CONTRAST_MISSING",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: no explicit contrast was supplied, so the test "
+        "group versus reference direction cannot be chosen or guessed from "
+        "alphabetical order or names such as control.",
+    ),
+    (
+        "CONTRAST_COLUMN_UNKNOWN",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the declared contrast names a column absent from "
+        "the metadata, so the requested comparison cannot be defined or "
+        "assessed.",
+    ),
+    (
+        "CONTRAST_COLUMN_NOT_IN_FORMULA",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the declared contrast column is not part of the "
+        "design formula, so the requested comparison is not represented by "
+        "the model.",
+    ),
+    (
+        "CONTRAST_NUMERIC_UNSUPPORTED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the declared contrast column is numeric and "
+        "numeric contrasts remain unsupported on hold in this step, so the "
+        "comparison cannot be assessed.",
+    ),
+    (
+        "CONTRAST_INTERACTION_UNSUPPORTED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the declared contrast column participates in a "
+        "formula interaction and interaction contrasts remain unsupported on "
+        "hold in this step.",
+    ),
+    (
+        "CONTRAST_NUMERATOR_EQUALS_DENOMINATOR",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: contrast numerator and denominator name the same "
+        "group, so no directional comparison exists and the requested "
+        "contrast is undefined.",
+    ),
+    (
+        "CONTRAST_LEVEL_UNKNOWN",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: contrast numerator or denominator is not an "
+        "observed level of the contrast column, so the requested comparison "
+        "cannot be defined.",
+    ),
     # ----------------------------------------------------------- warnings
     (
         "WHITESPACE",
@@ -777,11 +841,14 @@ def task_specs(config: Any) -> tuple[dict[str, Any], ...]:
     )
 
     if getattr(config, "design_formula", None):
-        model_groups: tuple[tuple[str, ...], ...] = (
+        model_groups_list: list[tuple[str, ...]] = [
             ("DESIGN-MODEL-002",),
             ("DESIGN-MODEL-004",),
             ("DESIGN-MODEL-003",),
-        )
+        ]
+        if getattr(config, "analysis_type", None) == "deseq2":
+            model_groups_list.append(("DESIGN-CONTRAST-001",))
+        model_groups: tuple[tuple[str, ...], ...] = tuple(model_groups_list)
     elif getattr(config, "analysis_type", None) in {"deseq2", "limma_processed"}:
         model_groups = (("DESIGN-MODEL-003",),)
     else:

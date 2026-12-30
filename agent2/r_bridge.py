@@ -69,6 +69,7 @@ class FormulaValidation:
     status: str
     error_code: str | None
     symbols: tuple[str, ...] = ()
+    interaction_symbols: tuple[str, ...] = ()
     message: str = ""
 
 
@@ -93,6 +94,8 @@ class DesignMatrixResult:
     symbol_types: Mapping[str, str] = field(default_factory=dict)
     symbol_declarations: Mapping[str, str] = field(default_factory=dict)
     contrast_coding: str = ""
+    contrast: Mapping[str, str] | None = None
+    contrast_reference_level: str | None = None
     rank_tolerance: float = 1e-7
     unstable_rank: bool = False
     qr_method: str = ""
@@ -397,6 +400,14 @@ def validate_formula(
             for part in symbols_hex.split(",")
             if part
         )
+        interaction_symbols_hex = response.get(
+            "interaction_symbols_hex", ""
+        )
+        interaction_symbols = tuple(
+            _decode_hex(part)
+            for part in interaction_symbols_hex.split(",")
+            if part
+        )
     except ValueError as exc:
         return FormulaValidation(
             status="error",
@@ -408,6 +419,7 @@ def validate_formula(
             status="ok",
             error_code=None,
             symbols=symbols,
+            interaction_symbols=interaction_symbols,
             message="",
         )
     if status == "rejected":
@@ -415,12 +427,14 @@ def validate_formula(
             status="rejected",
             error_code=error_code or "FORMULA_UNSAFE",
             symbols=symbols,
+            interaction_symbols=interaction_symbols,
             message=message or "Formula was rejected by the R helper.",
         )
     return FormulaValidation(
         status="error",
         error_code=error_code or "R_HELPER_FAILURE",
         symbols=symbols,
+        interaction_symbols=interaction_symbols,
         message=message or "R helper returned an error response.",
     )
 
@@ -468,6 +482,7 @@ def build_design_matrix(
     discovery: RDiscovery,
     *,
     column_types: Mapping[str, str] | None = None,
+    contrast: Mapping[str, str] | None = None,
     sample_ids: Iterable[str] | None = None,
     timeout: float | None = None,
 ) -> DesignMatrixResult:
@@ -522,6 +537,19 @@ def build_design_matrix(
     fields["n_samples"] = len(resolved_sample_ids)
     for index, sample_id in enumerate(resolved_sample_ids):
         fields[f"sample_{index}_hex"] = _encode_hex(sample_id)
+    if contrast is None:
+        fields["contrast_present"] = "false"
+    else:
+        fields["contrast_present"] = "true"
+        fields["contrast_column_hex"] = _encode_hex(
+            str(contrast.get("column", ""))
+        )
+        fields["contrast_numerator_hex"] = _encode_hex(
+            str(contrast.get("numerator", ""))
+        )
+        fields["contrast_denominator_hex"] = _encode_hex(
+            str(contrast.get("denominator", ""))
+        )
 
     response, error = invoke_helper(
         discovery.rscript_path, fields, timeout=timeout
@@ -573,6 +601,25 @@ def build_design_matrix(
 
         raw_tolerance = response.get("rank_tolerance", "")
         rank_tolerance = float(raw_tolerance) if raw_tolerance else 1e-7
+        contrast_applied = response.get("contrast_applied") == "true"
+        contrast_info: dict[str, str] | None = None
+        contrast_reference_level: str | None = None
+        if contrast_applied:
+            contrast_info = {
+                "column": _decode_hex(
+                    response.get("contrast_column_hex")
+                ),
+                "numerator": _decode_hex(
+                    response.get("contrast_numerator_hex")
+                ),
+                "denominator": _decode_hex(
+                    response.get("contrast_denominator_hex")
+                ),
+            }
+            contrast_reference_level = (
+                _decode_hex(response.get("contrast_reference_level_hex"))
+                or None
+            )
         return DesignMatrixResult(
             status="ok",
             error_code=None,
@@ -601,6 +648,8 @@ def build_design_matrix(
                 response.get("symbol_declarations_hex")
             ),
             contrast_coding=_decode_hex(response.get("contrast_coding_hex")),
+            contrast=contrast_info,
+            contrast_reference_level=contrast_reference_level,
             rank_tolerance=rank_tolerance,
             unstable_rank=response.get("unstable_rank") == "true",
             qr_method=_decode_hex(response.get("qr_method_hex")),

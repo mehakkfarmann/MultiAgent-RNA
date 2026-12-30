@@ -20,6 +20,7 @@ ANALYSIS_TYPES = ("deseq2", "edger", "limma_voom", "limma_processed")
 VERIFIED_ANALYSIS_ADAPTERS = ("deseq2", "limma_processed")
 DESIGN_TYPES = ("unpaired", "paired")
 COLUMN_TYPE_DECLARATIONS = ("factor", "numeric")
+CONTRAST_KEYS = ("column", "numerator", "denominator")
 INPUT_DATA_TYPES = (
     "raw_counts",
     "estimated_counts",
@@ -63,6 +64,7 @@ class AuditConfig:
     column_types: Mapping[str, str] = field(
         default_factory=dict, kw_only=True
     )
+    contrast: Mapping[str, str] | None = field(default=None, kw_only=True)
 
     def to_dict(self) -> dict[str, Any]:
         column_types = (
@@ -70,7 +72,7 @@ class AuditConfig:
             if isinstance(self.column_types, Mapping)
             else self.column_types
         )
-        return {
+        result: dict[str, Any] = {
             "analysis_type": self.analysis_type,
             "input_data_type": self.input_data_type,
             "design_variables": list(self.design_variables),
@@ -82,6 +84,16 @@ class AuditConfig:
             "rscript_path": self.rscript_path,
             "column_types": column_types,
         }
+        # Backward compatibility: configs without a contrast keep the exact
+        # earlier audit["config"] shape; a declared contrast is recorded.
+        if self.contrast is not None:
+            if isinstance(self.contrast, Mapping):
+                result["contrast"] = {
+                    key: self.contrast.get(key) for key in CONTRAST_KEYS
+                }
+            else:
+                result["contrast"] = self.contrast
+        return result
 
 
 def _config_error(message: str) -> ConfigError:
@@ -120,6 +132,48 @@ def _normalize_design_variables(values: Iterable[str] | None) -> tuple[str, ...]
             )
         result.append(value.strip())
     return tuple(result)
+
+
+def _normalize_contrast(value: Any) -> dict[str, str] | None:
+    if value is None:
+        return None
+    if not isinstance(value, Mapping):
+        raise _config_error(
+            "contrast must be a mapping with keys column, numerator "
+            "(test group) and denominator (reference group). Use "
+            "--contrast COLUMN=NUMERATOR/DENOMINATOR (or --contrast-column, "
+            "--contrast-numerator and --contrast-denominator) or YAML "
+            "contrast: {column, numerator, denominator}."
+        )
+    keys = list(value.keys())
+    unknown = sorted(str(key) for key in keys if key not in CONTRAST_KEYS)
+    if unknown:
+        raise _config_error(
+            "contrast contains unknown key(s): "
+            + ", ".join(unknown)
+            + ". Use only column, numerator and denominator."
+        )
+    missing = [key for key in CONTRAST_KEYS if key not in value]
+    if missing:
+        raise _config_error(
+            "contrast is missing required key(s): "
+            + ", ".join(missing)
+            + ". Provide column, numerator (test group) and denominator "
+            "(reference group)."
+        )
+    normalized: dict[str, str] = {}
+    for key in CONTRAST_KEYS:
+        item = value[key]
+        if not isinstance(item, str) or not item.strip():
+            raise _config_error(
+                f"contrast.{key} must be a non-empty string."
+            )
+        if item != item.strip():
+            raise _config_error(
+                f"contrast.{key} must not have leading or trailing whitespace."
+            )
+        normalized[key] = item
+    return normalized
 
 
 def validate_config(config: AuditConfig) -> AuditConfig:
@@ -214,6 +268,7 @@ def validate_config(config: AuditConfig) -> AuditConfig:
                 f"{", ".join(COLUMN_TYPE_DECLARATIONS)}; got '{kind}' for "
                 f"column '{name}'."
             )
+    _normalize_contrast(config.contrast)
     return config
 
 
@@ -230,6 +285,7 @@ def resolve_config(
     design_formula: str | None = None,
     rscript_path: str | None = None,
     column_types: Mapping[str, str] | None = None,
+    contrast: Mapping[str, str] | None = None,
 ) -> AuditConfig:
     """Merge a YAML file with CLI overrides and validate the result.
 
@@ -301,6 +357,32 @@ def resolve_config(
     chosen_column_types: dict[str, Any] = dict(file_column_types)
     if column_types is not None:
         chosen_column_types.update(column_types)
+    if contrast is not None:
+        chosen_contrast: Any = contrast
+    elif "contrast" in file_values:
+        chosen_contrast = file_values.get("contrast")
+    elif any(
+        key in file_values
+        for key in (
+            "contrast_column",
+            "contrast_numerator",
+            "contrast_denominator",
+        )
+    ):
+        chosen_contrast = {
+            "column": file_values.get("contrast_column"),
+            "numerator": file_values.get("contrast_numerator"),
+            "denominator": file_values.get("contrast_denominator"),
+        }
+        if any(value is None for value in chosen_contrast.values()):
+            chosen_contrast = {
+                key: value
+                for key, value in chosen_contrast.items()
+                if value is not None
+            }
+    else:
+        chosen_contrast = None
+    normalized_contrast = _normalize_contrast(chosen_contrast)
 
     missing = [
         key
@@ -375,6 +457,7 @@ def resolve_config(
             design_formula=chosen_formula,
             rscript_path=chosen_rscript,
             column_types=chosen_column_types,
+            contrast=normalized_contrast,
         )
     )
 
@@ -390,5 +473,8 @@ def config_help() -> str:
         + "}, or --config audit.yaml. Optional: --pairing-variable NAME, "
         "--processing-description TEXT, --outlier-mad NUMBER (default 3.0), "
         "--design-formula FORMULA, --rscript-path PATH, "
-        "--column-type COLUMN=TYPE (repeatable; factor|numeric)."
+        "--column-type COLUMN=TYPE (repeatable; factor|numeric), "
+        "--contrast COLUMN=NUMERATOR/DENOMINATOR (or --contrast-column NAME "
+        "--contrast-numerator TEST_GROUP --contrast-denominator REFERENCE_GROUP); "
+        "YAML: contrast: {column, numerator, denominator}."
     )

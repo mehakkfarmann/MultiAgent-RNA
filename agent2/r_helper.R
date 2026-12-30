@@ -108,8 +108,9 @@ reject_formula <- function(code, message) {
 
 validate_formula_ast <- function(formula_text, allowed_columns) {
   used <- character(0)
+  interaction_symbols <- character(0)
 
-  add_symbol <- function(name) {
+  add_symbol <- function(name, in_interaction = FALSE) {
     if (identical(name, ".")) {
       reject_formula(
         "FORMULA_UNSAFE",
@@ -128,14 +129,17 @@ validate_formula_ast <- function(formula_text, allowed_columns) {
     if (!(name %in% used)) {
       used <<- c(used, name)
     }
+    if (isTRUE(in_interaction) && !(name %in% interaction_symbols)) {
+      interaction_symbols <<- c(interaction_symbols, name)
+    }
   }
 
-  walk_node <- function(node) {
+  walk_node <- function(node, in_interaction = FALSE) {
     if (is.null(node)) {
       reject_formula("FORMULA_UNSAFE", "NULL is not allowed in design formulas")
     }
     if (is.symbol(node)) {
-      add_symbol(as.character(node))
+      add_symbol(as.character(node), in_interaction)
       return(invisible(NULL))
     }
     if (is.call(node)) {
@@ -157,8 +161,9 @@ validate_formula_ast <- function(formula_text, allowed_columns) {
             sprintf("Operator '%s' must be binary", op)
           )
         }
-        walk_node(node[[2L]])
-        walk_node(node[[3L]])
+        child_in_interaction <- isTRUE(in_interaction) || op %in% c("*", ":")
+        walk_node(node[[2L]], child_in_interaction)
+        walk_node(node[[3L]], child_in_interaction)
         return(invisible(NULL))
       }
       if (identical(op, "-")) {
@@ -273,13 +278,19 @@ validate_formula_ast <- function(formula_text, allowed_columns) {
         )
       }
       walk_node(expression[[2L]])
-      list(status = "ok", symbols = used, message = "")
+      list(
+        status = "ok",
+        symbols = used,
+        interaction_symbols = interaction_symbols,
+        message = ""
+      )
     },
     formula_rejection = function(e) {
       list(
         status = "rejected",
         error_code = e$code,
         symbols = used,
+        interaction_symbols = interaction_symbols,
         message = conditionMessage(e)
       )
     },
@@ -288,6 +299,7 @@ validate_formula_ast <- function(formula_text, allowed_columns) {
         status = "error",
         error_code = "HELPER_INTERNAL_ERROR",
         symbols = used,
+        interaction_symbols = interaction_symbols,
         message = conditionMessage(e)
       )
     }
@@ -354,6 +366,7 @@ validate_formula_request <- function(req) {
       status = "rejected",
       error_code = "FORMULA_MISSING_VALUE",
       symbols = result$symbols,
+      interaction_symbols = result$interaction_symbols,
       message = "Metadata table has no rows; formula values cannot be validated"
     ))
   }
@@ -395,6 +408,7 @@ validate_formula_request <- function(req) {
       status = "rejected",
       error_code = "FORMULA_MISSING_VALUE",
       symbols = result$symbols,
+      interaction_symbols = result$interaction_symbols,
       message = format_items(
         "Missing or placeholder values in formula columns",
         missing_items
@@ -406,6 +420,7 @@ validate_formula_request <- function(req) {
       status = "rejected",
       error_code = "FORMULA_NONFINITE_VALUE",
       symbols = result$symbols,
+      interaction_symbols = result$interaction_symbols,
       message = format_items(
         "Non-finite values in formula columns",
         nonfinite_items
@@ -415,6 +430,7 @@ validate_formula_request <- function(req) {
   list(
     status = "ok",
     symbols = result$symbols,
+    interaction_symbols = result$interaction_symbols,
     message = ""
   )
 }
@@ -540,6 +556,26 @@ parse_design_request <- function(req) {
     }
   }
 
+  contrast_present <- identical(req$contrast_present, "true")
+  contrast <- list(present = FALSE, column = "", numerator = "", denominator = "")
+  if (contrast_present) {
+    for (key in c(
+      "contrast_column_hex",
+      "contrast_numerator_hex",
+      "contrast_denominator_hex"
+    )) {
+      if (is.null(req[[key]])) {
+        stop(paste0("missing request key: ", key))
+      }
+    }
+    contrast <- list(
+      present = TRUE,
+      column = hex_decode(req$contrast_column_hex),
+      numerator = hex_decode(req$contrast_numerator_hex),
+      denominator = hex_decode(req$contrast_denominator_hex)
+    )
+  }
+
   list(
     formula_text = formula_text,
     n_cols = n_cols,
@@ -547,11 +583,12 @@ parse_design_request <- function(req) {
     column_names = column_names,
     columns = columns,
     column_types = column_types,
-    sample_ids = sample_ids
+    sample_ids = sample_ids,
+    contrast = contrast
   )
 }
 
-build_design_matrix_core <- function(req, symbols) {
+build_design_matrix_core <- function(req, symbols, interaction_symbols = character(0)) {
   parsed_request <- parse_design_request(req)
   columns <- parsed_request$columns
   column_types <- parsed_request$column_types
@@ -633,6 +670,111 @@ build_design_matrix_core <- function(req, symbols) {
   }
   sample_order <- sample_ids
 
+  contrast <- parsed_request$contrast
+  contrast_reference_level <- ""
+  if (isTRUE(contrast$present)) {
+    contrast_column <- contrast$column
+    if (!(contrast_column %in% parsed_request$column_names)) {
+      reject_formula(
+        "CONTRAST_COLUMN_UNKNOWN",
+        sprintf(
+          "Declared contrast column '%s' is not a metadata column",
+          contrast_column
+        )
+      )
+    }
+    if (!(contrast_column %in% symbols)) {
+      reject_formula(
+        "CONTRAST_COLUMN_NOT_IN_FORMULA",
+        sprintf(
+          "Declared contrast column '%s' is not present in the design formula",
+          contrast_column
+        )
+      )
+    }
+    if (contrast_column %in% interaction_symbols) {
+      reject_formula(
+        "CONTRAST_INTERACTION_UNSUPPORTED",
+        sprintf(
+          paste0(
+            "Declared contrast column '%s' participates in a design formula ",
+            "interaction ('*' or ':'); interaction contrasts are not supported ",
+            "in this step"
+          ),
+          contrast_column
+        )
+      )
+    }
+    if (identical(contrast$numerator, contrast$denominator)) {
+      reject_formula(
+        "CONTRAST_NUMERATOR_EQUALS_DENOMINATOR",
+        sprintf(
+          paste0(
+            "Declared contrast numerator and denominator are both '%s' for ",
+            "column '%s'; choose two distinct observed levels"
+          ),
+          contrast$numerator,
+          contrast_column
+        )
+      )
+    }
+    declaration <- if (!is.null(column_types[[contrast_column]])) {
+      column_types[[contrast_column]]
+    } else {
+      "undeclared"
+    }
+    raw_values <- as.character(columns[[contrast_column]])
+    converted <- suppressWarnings(as.numeric(raw_values))
+    numeric_looking <- length(raw_values) > 0L && all(!is.na(converted))
+    if (
+      identical(declaration, "numeric") ||
+        (identical(declaration, "undeclared") && numeric_looking)
+    ) {
+      reject_formula(
+        "CONTRAST_NUMERIC_UNSUPPORTED",
+        sprintf(
+          paste0(
+            "Declared contrast column '%s' is numeric; numeric contrasts are ",
+            "not supported in this step and remain on hold"
+          ),
+          contrast_column
+        )
+      )
+    }
+    observed_levels <- sort(unique(raw_values), method = "radix")
+    missing_levels <- setdiff(
+      c(contrast$numerator, contrast$denominator),
+      observed_levels
+    )
+    if (length(missing_levels) > 0L) {
+      shown <- utils::head(observed_levels, 5L)
+      suffix <- ""
+      if (length(observed_levels) > 5L) {
+        suffix <- sprintf(
+          "; ... and %d more",
+          length(observed_levels) - 5L
+        )
+      }
+      reject_formula(
+        "CONTRAST_LEVEL_UNKNOWN",
+        sprintf(
+          paste0(
+            "Declared contrast for column '%s' uses numerator '%s' and ",
+            "denominator '%s', but missing level(s) %s are not observed; ",
+            "observed levels: %s%s"
+          ),
+          contrast_column,
+          contrast$numerator,
+          contrast$denominator,
+          paste(missing_levels, collapse = ", "),
+          paste(shown, collapse = ", "),
+          suffix
+        )
+      )
+    }
+    contrast_reference_level <- contrast$denominator
+  }
+
   model_columns <- list()
   factor_levels <- list()
   reference_levels <- list()
@@ -684,9 +826,21 @@ build_design_matrix_core <- function(req, symbols) {
     } else if (identical(declaration, "factor")) {
       values <- as.character(raw_values)
       levels <- sort(unique(values), method = "radix")
+      reference_level <- if (length(levels) > 0L) levels[[1L]] else ""
+      if (
+        isTRUE(contrast$present) &&
+          identical(name, contrast$column) &&
+          nzchar(contrast_reference_level)
+      ) {
+        levels <- c(
+          contrast_reference_level,
+          levels[levels != contrast_reference_level]
+        )
+        reference_level <- contrast_reference_level
+      }
       model_columns[[name]] <- factor(values, levels = levels)
       factor_levels[[name]] <- levels
-      reference_levels[[name]] <- if (length(levels) > 0L) levels[[1L]] else ""
+      reference_levels[[name]] <- reference_level
       symbol_types[[name]] <- "factor"
       symbol_declarations[[name]] <- "declared_factor"
     } else {
@@ -758,9 +912,21 @@ build_design_matrix_core <- function(req, symbols) {
       }
       values <- as.character(raw_values)
       levels <- sort(unique(values), method = "radix")
+      reference_level <- if (length(levels) > 0L) levels[[1L]] else ""
+      if (
+        isTRUE(contrast$present) &&
+          identical(name, contrast$column) &&
+          nzchar(contrast_reference_level)
+      ) {
+        levels <- c(
+          contrast_reference_level,
+          levels[levels != contrast_reference_level]
+        )
+        reference_level <- contrast_reference_level
+      }
       model_columns[[name]] <- factor(values, levels = levels)
       factor_levels[[name]] <- levels
-      reference_levels[[name]] <- if (length(levels) > 0L) levels[[1L]] else ""
+      reference_levels[[name]] <- reference_level
       symbol_types[[name]] <- "factor"
       symbol_declarations[[name]] <- "default_text_factor"
     }
@@ -847,6 +1013,11 @@ build_design_matrix_core <- function(req, symbols) {
     symbol_types = symbol_types,
     symbol_declarations = symbol_declarations,
     contrast_coding = "contr.treatment",
+    contrast_applied = if (isTRUE(contrast$present)) "true" else "false",
+    contrast_column = if (isTRUE(contrast$present)) contrast$column else "",
+    contrast_numerator = if (isTRUE(contrast$present)) contrast$numerator else "",
+    contrast_denominator = if (isTRUE(contrast$present)) contrast$denominator else "",
+    contrast_reference_level = contrast_reference_level,
     rank_tolerance = format(rank_tolerance, scientific = FALSE),
     unstable_rank = unstable_rank,
     qr_method = "qr(X, LAPACK=FALSE, tol=1e-7)",
@@ -866,7 +1037,11 @@ build_design_matrix_request <- function(req) {
     ))
   }
   tryCatch(
-    build_design_matrix_core(req, validation$symbols),
+    build_design_matrix_core(
+      req,
+      validation$symbols,
+      validation$interaction_symbols
+    ),
     formula_rejection = function(e) {
       list(
         status = "rejected",
@@ -947,6 +1122,11 @@ main <- function() {
               symbol_types_hex = encode_named_strings(built$symbol_types),
               symbol_declarations_hex = encode_named_strings(built$symbol_declarations),
               contrast_coding_hex = hex_encode(built$contrast_coding),
+              contrast_applied = built$contrast_applied,
+              contrast_column_hex = hex_encode(built$contrast_column),
+              contrast_numerator_hex = hex_encode(built$contrast_numerator),
+              contrast_denominator_hex = hex_encode(built$contrast_denominator),
+              contrast_reference_level_hex = hex_encode(built$contrast_reference_level),
               rank_tolerance = built$rank_tolerance,
               unstable_rank = if (isTRUE(built$unstable_rank)) "true" else "false",
               qr_method_hex = hex_encode(built$qr_method),
@@ -1001,6 +1181,7 @@ main <- function() {
             smoke_ok = "true",
             formula_valid = "true",
             symbols_hex = encode_symbols(validation$symbols),
+            interaction_symbols_hex = encode_symbols(validation$interaction_symbols),
             error_code = "",
             message_hex = ""
           ),
@@ -1014,6 +1195,7 @@ main <- function() {
             smoke_ok = "true",
             formula_valid = "false",
             symbols_hex = encode_symbols(validation$symbols),
+            interaction_symbols_hex = encode_symbols(validation$interaction_symbols),
             error_code = validation$error_code,
             message_hex = hex_encode(validation$message)
           ),

@@ -267,6 +267,17 @@ def render_markdown(audit: dict[str, Any]) -> str:
             if isinstance(column_types, dict)
             else "invalid"
         ) or "none declared"
+        contrast = config.get("contrast")
+        if isinstance(contrast, dict):
+            contrast_text = (
+                f"column='{contrast.get('column', '')}', numerator (test "
+                f"group)='{contrast.get('numerator', '')}', denominator "
+                f"(reference group)='{contrast.get('denominator', '')}'"
+            )
+        elif contrast:
+            contrast_text = str(contrast)
+        else:
+            contrast_text = "none declared"
         lines += [
             f"- Analysis type: {config['analysis_type']}",
             f"- Input data type: {config['input_data_type']}",
@@ -275,6 +286,7 @@ def render_markdown(audit: dict[str, Any]) -> str:
             f"- Pairing variable: {config['pairing_variable'] or 'none'}",
             f"- Design formula: {config.get('design_formula') or 'none'}",
             f"- Column types: {column_type_text}",
+            f"- Contrast: {contrast_text}",
             f"- Rscript path: {config.get('rscript_path') or 'auto-discover'}",
             f"- Processing description: {description}",
             (
@@ -313,6 +325,18 @@ def render_markdown(audit: dict[str, Any]) -> str:
             )
         factor_levels = design_matrix.get("factor_levels") or {}
         reference_levels = design_matrix.get("reference_levels") or {}
+        matrix_contrast = design_matrix.get("contrast")
+        if isinstance(matrix_contrast, dict):
+            matrix_contrast_text = (
+                f"column='{matrix_contrast.get('column', '')}', numerator "
+                f"(test group)='{matrix_contrast.get('numerator', '')}', "
+                f"denominator (reference group)='"
+                f"{matrix_contrast.get('denominator', '')}'"
+            )
+        elif matrix_contrast:
+            matrix_contrast_text = str(matrix_contrast)
+        else:
+            matrix_contrast_text = "none"
         lines += [
             "## Design Matrix",
             "",
@@ -353,7 +377,7 @@ def render_markdown(audit: dict[str, Any]) -> str:
             ),
             (
                 f"- Contrast coding: {design_matrix.get('contrast_coding') or 'unknown'} | "
-                f"Contrast: {design_matrix.get('contrast') or 'none'} | "
+                f"Contrast: {matrix_contrast_text} | "
                 f"Adjustment family: {design_matrix.get('adjustment_family') or 'none'}"
             ),
             (

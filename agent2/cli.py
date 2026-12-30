@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -130,6 +131,280 @@ def _format_items(prefix: str, items: Iterable[str]) -> str:
     return f"{prefix}: {'; '.join(shown)}{suffix}"
 
 
+def _preview_list(items: Iterable[str], *, limit: int = 5) -> str:
+    values = [str(item) for item in items]
+    shown = ", ".join(values[:limit])
+    if len(values) > limit:
+        shown += f", ... and {len(values) - limit} more"
+    return shown
+
+
+def _numeric_looking(values: Iterable[Any]) -> bool:
+    """Mirror R's as.numeric()/is.na() check used by the helper."""
+    items = [str(value).strip() for value in values]
+    if not items:
+        return False
+    for text in items:
+        if not text or "_" in text:
+            return False
+        try:
+            number = float(text)
+        except ValueError:
+            return False
+        if math.isnan(number):
+            return False
+    return True
+
+
+def _factor_columns_for_contrast(
+    md: Any,
+    symbols: Iterable[str],
+    column_types: Mapping[str, str],
+) -> list[tuple[str, list[str]]]:
+    entries: list[tuple[str, list[str]]] = []
+    for name in symbols:
+        if name not in md.columns:
+            continue
+        declaration = (
+            column_types.get(name)
+            if isinstance(column_types, Mapping)
+            else None
+        )
+        values = [str(value) for value in md[name].tolist()]
+        if declaration == "numeric":
+            continue
+        if declaration is None and _numeric_looking(values):
+            continue
+        entries.append((name, sorted(set(values))))
+    return entries
+
+
+def _format_factor_columns(
+    entries: list[tuple[str, list[str]]],
+    *,
+    max_columns: int = 5,
+    max_levels: int = 5,
+) -> tuple[str, str]:
+    shown_parts: list[str] = []
+    for name, levels in entries[:max_columns]:
+        level_text = ", ".join(levels[:max_levels]) if levels else "none"
+        if len(levels) > max_levels:
+            level_text += f", ... and {len(levels) - max_levels} more"
+        shown_parts.append(f"{name}=[{level_text}]")
+    shown = "; ".join(shown_parts) if shown_parts else "none"
+    if len(entries) > max_columns:
+        shown += f"; ... and {len(entries) - max_columns} more column(s)"
+    full = "; ".join(
+        f"{name}=[{', '.join(levels)}]" for name, levels in entries
+    ) or "none"
+    return shown, full
+
+
+def _sample_value_evidence(md: Any, column: str, *, limit: int = 5) -> str:
+    values = [str(value) for value in md[column].tolist()]
+    if "sample_id" in md.columns:
+        sample_ids = [str(value) for value in md["sample_id"].tolist()]
+    else:
+        sample_ids = [f"row {index + 1}" for index in range(len(values))]
+    shown = [
+        f"sample_id '{sample_ids[index]}'='{values[index]}'"
+        for index in range(min(limit, len(values)))
+    ]
+    text = "; ".join(shown)
+    if len(values) > limit:
+        text += f"; ... and {len(values) - limit} more sample(s)"
+    return text or "none"
+
+
+_CONTRAST_SUGGESTIONS = {
+    "CONTRAST_COLUMN_UNKNOWN": (
+        "Correct contrast.column to a column present in the metadata and "
+        "design_formula; the validator never guesses or changes column names."
+    ),
+    "CONTRAST_COLUMN_NOT_IN_FORMULA": (
+        "Add the contrast column to design_formula if it belongs in the model, "
+        "or choose a contrast column already present in the formula; the "
+        "validator never changes the formula automatically."
+    ),
+    "CONTRAST_NUMERIC_UNSUPPORTED": (
+        "Use a categorical factor column for the contrast; if numeric-looking "
+        "values are group codes, declare that column as factor in column_types "
+        "and rerun. Numeric contrasts remain on hold in this step."
+    ),
+    "CONTRAST_INTERACTION_UNSUPPORTED": (
+        "Specify a main-effect factor column not involved in a formula "
+        "interaction, or defer the interaction contrast to a later step; the "
+        "validator does not simplify the formula."
+    ),
+    "CONTRAST_NUMERATOR_EQUALS_DENOMINATOR": (
+        "Set numerator (test group) and denominator (reference group) to two "
+        "different observed levels; the validator does not infer direction."
+    ),
+    "CONTRAST_LEVEL_UNKNOWN": (
+        "Choose numerator and denominator from the observed levels of the "
+        "contrast column, or correct the metadata values if a group is missing; "
+        "the validator does not invent levels."
+    ),
+}
+
+
+def _assess_contrast(
+    contrast: Mapping[str, str],
+    md: Any,
+    formula: str,
+    symbols: tuple[str, ...],
+    interaction_symbols: tuple[str, ...],
+    column_types: Mapping[str, str],
+) -> dict[str, Any]:
+    """Validate a declared contrast before any R design-matrix construction."""
+    column = contrast["column"]
+    numerator = contrast["numerator"]
+    denominator = contrast["denominator"]
+    declared = (
+        f"column='{column}', numerator (test group)='{numerator}', "
+        f"denominator (reference group)='{denominator}'"
+    )
+    if column not in md.columns:
+        available = [str(name) for name in md.columns]
+        message = (
+            f"Declared contrast column '{column}' is not a metadata column. "
+            f"Available metadata columns ({len(available)}): "
+            f"{_preview_list(available)}."
+        )
+        return {
+            "ok": False,
+            "code": "CONTRAST_COLUMN_UNKNOWN",
+            "message": message,
+            "suggestion": _CONTRAST_SUGGESTIONS["CONTRAST_COLUMN_UNKNOWN"],
+            "observed": (
+                f"{declared}; available metadata columns: "
+                f"{', '.join(available) if available else 'none'}"
+            ),
+            "expected": (
+                "contrast column must exist in the metadata and design formula."
+            ),
+        }
+    if column not in symbols:
+        message = (
+            f"Declared contrast column '{column}' is not present in "
+            f"design_formula '{formula}' (formula columns: "
+            f"{_preview_list(symbols) or 'none'})."
+        )
+        return {
+            "ok": False,
+            "code": "CONTRAST_COLUMN_NOT_IN_FORMULA",
+            "message": message,
+            "suggestion": _CONTRAST_SUGGESTIONS[
+                "CONTRAST_COLUMN_NOT_IN_FORMULA"
+            ],
+            "observed": (
+                f"{declared}; formula '{formula}'; formula columns: "
+                f"{', '.join(symbols) if symbols else 'none'}"
+            ),
+            "expected": "contrast column must be present in design_formula.",
+        }
+    if column in interaction_symbols:
+        message = (
+            f"Declared contrast column '{column}' participates in an "
+            "interaction ('*' or ':') in design_formula "
+            f"'{formula}' (interaction terms involve: "
+            f"{_preview_list(interaction_symbols)}). Numeric and interaction "
+            "contrasts are unsupported in this step and remain on hold."
+        )
+        return {
+            "ok": False,
+            "code": "CONTRAST_INTERACTION_UNSUPPORTED",
+            "message": message,
+            "suggestion": _CONTRAST_SUGGESTIONS[
+                "CONTRAST_INTERACTION_UNSUPPORTED"
+            ],
+            "observed": (
+                f"{declared}; formula '{formula}'; interaction symbols: "
+                f"{', '.join(interaction_symbols)}"
+            ),
+            "expected": (
+                "contrast column must be a main-effect factor; interaction "
+                "contrasts remain on hold in this step."
+            ),
+        }
+    if numerator == denominator:
+        message = (
+            f"Declared contrast numerator and denominator are both "
+            f"'{numerator}' for column '{column}'; choose two distinct levels."
+        )
+        return {
+            "ok": False,
+            "code": "CONTRAST_NUMERATOR_EQUALS_DENOMINATOR",
+            "message": message,
+            "suggestion": _CONTRAST_SUGGESTIONS[
+                "CONTRAST_NUMERATOR_EQUALS_DENOMINATOR"
+            ],
+            "observed": declared,
+            "expected": (
+                "numerator (test group) and denominator (reference group) must "
+                "name distinct observed levels."
+            ),
+        }
+    declaration = (
+        str(column_types[column])
+        if isinstance(column_types, Mapping) and column in column_types
+        else "undeclared"
+    )
+    raw_values = [str(value) for value in md[column].tolist()]
+    if declaration == "numeric" or (
+        declaration == "undeclared" and _numeric_looking(raw_values)
+    ):
+        evidence = _sample_value_evidence(md, column)
+        message = (
+            f"Declared contrast column '{column}' is numeric (declaration: "
+            f"{declaration}); observed values: {evidence}. Numeric contrasts "
+            "are unsupported in this step and remain on hold."
+        )
+        return {
+            "ok": False,
+            "code": "CONTRAST_NUMERIC_UNSUPPORTED",
+            "message": message,
+            "suggestion": _CONTRAST_SUGGESTIONS[
+                "CONTRAST_NUMERIC_UNSUPPORTED"
+            ],
+            "observed": f"{declared}; declaration '{declaration}'; {evidence}",
+            "expected": (
+                "contrast column must be a categorical factor; numeric "
+                "contrasts remain on hold in this step."
+            ),
+        }
+    observed_levels = sorted(set(raw_values))
+    missing_levels = [
+        level
+        for level in (numerator, denominator)
+        if level not in observed_levels
+    ]
+    if missing_levels:
+        message = (
+            f"Declared contrast for column '{column}' uses numerator "
+            f"(test group) '{numerator}' and denominator (reference group) "
+            f"'{denominator}', but level(s) {', '.join(missing_levels)} are not "
+            f"observed. Observed levels of '{column}': "
+            f"{_preview_list(observed_levels) or 'none'}."
+        )
+        return {
+            "ok": False,
+            "code": "CONTRAST_LEVEL_UNKNOWN",
+            "message": message,
+            "suggestion": _CONTRAST_SUGGESTIONS["CONTRAST_LEVEL_UNKNOWN"],
+            "observed": (
+                f"{declared}; missing level(s): {', '.join(missing_levels)}; "
+                f"observed levels (n={len(observed_levels)}): "
+                f"{', '.join(observed_levels) if observed_levels else 'none'}"
+            ),
+            "expected": (
+                "numerator (test group) and denominator (reference group) must "
+                "be observed levels of the contrast column."
+            ),
+        }
+    return {"ok": True, "code": None, "message": None}
+
+
 def _write_outputs(
     result: AuditResult,
     out: Path,
@@ -231,6 +506,7 @@ def run(
     design_formula: str | None = None,
     rscript_path: str | None = None,
     column_types: Mapping[str, str] | None = None,
+    contrast: Mapping[str, str] | None = None,
     identity_manifest: Path | str | None = None,
 ) -> int:
     out = Path(out_dir)
@@ -263,6 +539,7 @@ def run(
                     design_formula,
                     rscript_path,
                     column_types,
+                    contrast,
                 )
             ):
                 raise ConfigError(
@@ -282,6 +559,7 @@ def run(
                 design_formula=design_formula,
                 rscript_path=rscript_path,
                 column_types=column_types,
+                contrast=contrast,
             )
     except ConfigError as exc:
         return _write_error(
@@ -353,6 +631,7 @@ def _run(
         discovery = r_bridge.discover_rscript(config.rscript_path)
         formula_first_issue = len(result.issues)
         formula_state = "ok"
+        validation: r_bridge.FormulaValidation | None = None
         if not discovery.available:
             formula_state = "unavailable"
             result.not_performed(
@@ -453,7 +732,107 @@ def _run(
                 )
         r_environment = discovery.to_dict()
 
+        contrast_plan: dict[str, Any] | None = None
+        if config.analysis_type == "deseq2":
+            if formula_state != "ok" or validation is None:
+                contrast_reasons = {
+                    "unavailable": (
+                        "Contrast check not performed because Rscript is "
+                        "unavailable: "
+                        f"{discovery.error or 'no verified Rscript candidate found.'}"
+                    ),
+                    "deseq2_unavailable": (
+                        "Contrast check not performed because the DESeq2 "
+                        "package is not available in the verified R "
+                        f"installation at '{discovery.rscript_path}'."
+                    ),
+                    "empty": (
+                        "Contrast check not performed because the metadata "
+                        "table has no rows or columns whose formula values "
+                        "could be validated."
+                    ),
+                    "rejected": (
+                        "Contrast check not performed because the design "
+                        "formula was rejected by DESIGN-MODEL-002 before "
+                        "contrast validation."
+                    ),
+                    "helper_error": (
+                        "Contrast check not performed because the R formula "
+                        "helper failed before contrast validation."
+                    ),
+                }
+                contrast_plan = {
+                    "status": "not_performed",
+                    "reason": contrast_reasons.get(
+                        formula_state,
+                        "Contrast check not performed because the design "
+                        "formula was not validated.",
+                    ),
+                }
+            elif config.contrast is None:
+                factor_entries = _factor_columns_for_contrast(
+                    md,
+                    validation.symbols,
+                    config.column_types,
+                )
+                shown_factors, full_factors = _format_factor_columns(
+                    factor_entries
+                )
+                contrast_plan = {
+                    "status": "missing",
+                    "message": (
+                        "No explicit contrast was supplied. Factor columns and "
+                        f"observed levels in design_formula "
+                        f"'{config.design_formula}': {shown_factors}. Ask the "
+                        "investigator to choose the factor column, numerator "
+                        "(test group) and denominator (reference group); the "
+                        "validator does not guess direction from alphabetical "
+                        "order or names such as control."
+                    ),
+                    "suggestion": (
+                        "Ask the investigator which factor column and which "
+                        "two groups are being compared, naming the numerator "
+                        "(test group) and denominator (reference group). "
+                        "Supply --contrast COLUMN=NUMERATOR/DENOMINATOR or "
+                        "YAML contrast: {column, numerator, denominator}; no "
+                        "direction is inferred or changed automatically."
+                    ),
+                    "observed": (
+                        f"design_formula='{config.design_formula}'; factor "
+                        f"columns and observed levels: {full_factors}"
+                    ),
+                    "expected": (
+                        "an explicit contrast with column, numerator (test "
+                        "group) and denominator (reference group) selected "
+                        "from the factor columns and observed levels."
+                    ),
+                }
+            else:
+                declared_contrast = {
+                    key: str(config.contrast.get(key, ""))
+                    for key in ("column", "numerator", "denominator")
+                }
+                contrast_assessment = _assess_contrast(
+                    declared_contrast,
+                    md,
+                    config.design_formula,
+                    validation.symbols,
+                    validation.interaction_symbols,
+                    config.column_types,
+                )
+                contrast_plan = {
+                    "status": (
+                        "valid"
+                        if contrast_assessment["ok"]
+                        else "invalid"
+                    ),
+                    "declared": declared_contrast,
+                    **contrast_assessment,
+                }
+
         matrix_first_issue = len(result.issues)
+        matrix_result: r_bridge.DesignMatrixResult | None = None
+        matrix_contrast_rejection: tuple[str, str] | None = None
         if formula_state == "unavailable":
             result.not_performed(
                 "DESIGN-MODEL-004",
@@ -507,11 +886,18 @@ def _run(
                 status="UNVERIFIED",
             )
         else:
+            contrast_to_apply = (
+                contrast_plan["declared"]
+                if contrast_plan is not None
+                and contrast_plan.get("status") == "valid"
+                else None
+            )
             matrix_result = r_bridge.build_design_matrix(
                 config.design_formula,
                 md,
                 discovery,
                 column_types=config.column_types,
+                contrast=contrast_to_apply,
                 sample_ids=matrix_sample_ids(counts),
             )
             if matrix_result.status == "ok":
@@ -546,7 +932,18 @@ def _run(
                         matrix_result.symbol_declarations
                     ),
                     "contrast_coding": matrix_result.contrast_coding,
-                    "contrast": None,
+                    "contrast": (
+                        {
+                            key: str(matrix_result.contrast.get(key, ""))
+                            for key in (
+                                "column",
+                                "numerator",
+                                "denominator",
+                            )
+                        }
+                        if matrix_result.contrast is not None
+                        else None
+                    ),
                     "adjustment_family": None,
                     "offsets": [],
                     "rank_tolerance": matrix_result.rank_tolerance,
@@ -635,68 +1032,81 @@ def _run(
                 )
             elif matrix_result.status == "rejected":
                 code = matrix_result.error_code or "DESIGN_MATRIX_FAILED"
-                suggestions = {
-                    "COLUMN_TYPE_UNDECLARED": (
-                        "Fix the value(s) or declare the column as factor or "
-                        "numeric in column_types or with --column-type "
-                        "COLUMN=TYPE; the validator will not guess or change "
-                        "data."
-                    ),
-                    "COLUMN_TYPE_UNKNOWN_COLUMN": (
-                        "Remove or correct unknown column names in "
-                        "column_types; every declared column must exist in the "
-                        "metadata."
-                    ),
-                    "DESIGN_NUMERIC_INVALID": (
-                        "Fix invalid, missing or non-finite values in the "
-                        "declared numeric column before matrix construction; "
-                        "no values are invented or changed."
-                    ),
-                    "DESIGN_SAMPLE_MISMATCH": (
-                        "Reconcile metadata sample_id values with the "
-                        "count-matrix sample columns; rows are never dropped "
-                        "silently."
-                    ),
-                    "DESIGN_MATRIX_FAILED": (
-                        "Review the declared formula and typed columns for the "
-                        "error reported by R model.matrix(); the formula is "
-                        "never changed automatically."
-                    ),
-                    "FORMULA_MISSING_VALUE": (
-                        "Fix missing or placeholder values in formula columns "
-                        "before matrix construction; no values are invented "
-                        "or changed."
-                    ),
-                    "FORMULA_NONFINITE_VALUE": (
-                        "Fix non-finite values in formula columns before "
-                        "matrix construction; no values are invented or "
-                        "changed."
-                    ),
-                }
-                result.add(
-                    "blocking",
-                    code,
-                    matrix_result.message,
-                    suggestions.get(
-                        code,
+                if code.startswith("CONTRAST_"):
+                    matrix_contrast_rejection = (code, matrix_result.message)
+                    result.not_performed(
+                        "DESIGN-MODEL-004",
                         (
-                            "Fix the reported design-matrix input problem and "
-                            "rerun; no values or formulas are changed "
-                            "automatically."
+                            "Design matrix check not performed because the "
+                            "declared contrast was rejected before matrix "
+                            f"construction: {matrix_result.message}"
                         ),
-                    ),
-                    affected="analysis configuration",
-                    observed=matrix_result.message,
-                )
-                result.record_check(
-                    "DESIGN-MODEL-004",
-                    matrix_first_issue,
-                    affected="analysis configuration",
-                    observed=(
-                        "Design matrix rejected before construction: "
-                        f"{matrix_result.message}"
-                    ),
-                )
+                        affected="analysis configuration",
+                        status="UNVERIFIED",
+                    )
+                else:
+                    suggestions = {
+                        "COLUMN_TYPE_UNDECLARED": (
+                            "Fix the value(s) or declare the column as factor "
+                            "or numeric in column_types or with --column-type "
+                            "COLUMN=TYPE; the validator will not guess or "
+                            "change data."
+                        ),
+                        "COLUMN_TYPE_UNKNOWN_COLUMN": (
+                            "Remove or correct unknown column names in "
+                            "column_types; every declared column must exist in "
+                            "the metadata."
+                        ),
+                        "DESIGN_NUMERIC_INVALID": (
+                            "Fix invalid, missing or non-finite values in the "
+                            "declared numeric column before matrix "
+                            "construction; no values are invented or changed."
+                        ),
+                        "DESIGN_SAMPLE_MISMATCH": (
+                            "Reconcile metadata sample_id values with the "
+                            "count-matrix sample columns; rows are never "
+                            "dropped silently."
+                        ),
+                        "DESIGN_MATRIX_FAILED": (
+                            "Review the declared formula and typed columns for "
+                            "the error reported by R model.matrix(); the "
+                            "formula is never changed automatically."
+                        ),
+                        "FORMULA_MISSING_VALUE": (
+                            "Fix missing or placeholder values in formula "
+                            "columns before matrix construction; no values are "
+                            "invented or changed."
+                        ),
+                        "FORMULA_NONFINITE_VALUE": (
+                            "Fix non-finite values in formula columns before "
+                            "matrix construction; no values are invented or "
+                            "changed."
+                        ),
+                    }
+                    result.add(
+                        "blocking",
+                        code,
+                        matrix_result.message,
+                        suggestions.get(
+                            code,
+                            (
+                                "Fix the reported design-matrix input problem "
+                                "and rerun; no values or formulas are changed "
+                                "automatically."
+                            ),
+                        ),
+                        affected="analysis configuration",
+                        observed=matrix_result.message,
+                    )
+                    result.record_check(
+                        "DESIGN-MODEL-004",
+                        matrix_first_issue,
+                        affected="analysis configuration",
+                        observed=(
+                            "Design matrix rejected before construction: "
+                            f"{matrix_result.message}"
+                        ),
+                    )
             else:
                 result.not_performed(
                     "DESIGN-MODEL-004",
@@ -708,12 +1118,134 @@ def _run(
                     status="UNVERIFIED",
                 )
 
+        if contrast_plan is not None:
+            contrast_first_issue = len(result.issues)
+            contrast_status = contrast_plan.get("status")
+            if contrast_status == "not_performed":
+                result.not_performed(
+                    "DESIGN-CONTRAST-001",
+                    str(contrast_plan["reason"]),
+                    affected="analysis configuration",
+                    status="UNVERIFIED",
+                )
+            elif contrast_status == "missing":
+                result.add(
+                    "blocking",
+                    "CONTRAST_MISSING",
+                    str(contrast_plan["message"]),
+                    str(contrast_plan["suggestion"]),
+                    status="MISSING",
+                    affected="analysis configuration",
+                    observed=str(contrast_plan["observed"]),
+                    expected=str(contrast_plan["expected"]),
+                )
+                result.record_check(
+                    "DESIGN-CONTRAST-001",
+                    contrast_first_issue,
+                    affected="analysis configuration",
+                )
+            elif contrast_status == "invalid":
+                code = str(contrast_plan["code"])
+                result.add(
+                    "blocking",
+                    code,
+                    str(contrast_plan["message"]),
+                    str(contrast_plan["suggestion"]),
+                    affected="analysis configuration",
+                    observed=str(contrast_plan["observed"]),
+                    expected=str(contrast_plan["expected"]),
+                )
+                result.record_check(
+                    "DESIGN-CONTRAST-001",
+                    contrast_first_issue,
+                    affected="analysis configuration",
+                )
+            else:
+                declared = contrast_plan["declared"]
+                if matrix_contrast_rejection is not None:
+                    code, message = matrix_contrast_rejection
+                    result.add(
+                        "blocking",
+                        code,
+                        message,
+                        _CONTRAST_SUGGESTIONS.get(
+                            code,
+                            "Fix the declared contrast and rerun; the "
+                            "validator never changes or guesses contrast "
+                            "direction.",
+                        ),
+                        affected="analysis configuration",
+                        observed=message,
+                    )
+                    result.record_check(
+                        "DESIGN-CONTRAST-001",
+                        contrast_first_issue,
+                        affected="analysis configuration",
+                    )
+                elif (
+                    matrix_result is not None
+                    and matrix_result.status == "ok"
+                    and matrix_result.contrast is not None
+                    and all(
+                        str(matrix_result.contrast.get(key)) == declared[key]
+                        for key in ("column", "numerator", "denominator")
+                    )
+                    and (matrix_result.reference_levels or {}).get(
+                        declared["column"]
+                    )
+                    == declared["denominator"]
+                ):
+                    result.record_check(
+                        "DESIGN-CONTRAST-001",
+                        contrast_first_issue,
+                        affected="analysis configuration",
+                        observed=(
+                            f"Declared contrast column '{declared['column']}': "
+                            f"numerator (test group) '{declared['numerator']}' "
+                            "vs denominator (reference group) "
+                            f"'{declared['denominator']}'; denominator is the "
+                            "reference level in the R design matrix."
+                        ),
+                    )
+                elif (
+                    matrix_result is not None
+                    and matrix_result.status == "ok"
+                ):
+                    result.check_error(
+                        "DESIGN-CONTRAST-001",
+                        (
+                            "R design matrix response did not confirm the "
+                            "declared contrast and denominator reference "
+                            "level."
+                        ),
+                        affected="analysis configuration",
+                    )
+                else:
+                    detail = (
+                        matrix_result.message
+                        if matrix_result is not None
+                        else "design matrix was not built"
+                    )
+                    result.not_performed(
+                        "DESIGN-CONTRAST-001",
+                        (
+                            "Declared contrast column and levels were "
+                            "validated, but denominator reference-level "
+                            "application in the design matrix could not be "
+                            f"confirmed because matrix construction did not "
+                            f"succeed: {detail}"
+                        ),
+                        affected="analysis configuration",
+                        status="UNVERIFIED",
+                    )
+
         result.not_performed(
             "DESIGN-MODEL-003",
             (
                 "V13 is not cleared: Step 2 checked design-matrix dimensions, "
-                "rank and residual df only; contrast estimability and nested "
-                "LRT checks are not implemented."
+                "rank and residual df, and Step 3a checked explicit contrast "
+                "direction and reference-level assignment only; contrast "
+                "estimability and nested LRT checks are not implemented."
             ),
             affected="analysis configuration",
             status="UNVERIFIED",
@@ -1518,6 +2050,51 @@ def _run(
     return 0
 
 
+def _parse_cli_contrast(
+    contrast: str | None,
+    column: str | None,
+    numerator: str | None,
+    denominator: str | None,
+) -> Mapping[str, str] | None:
+    split_given = (column, numerator, denominator)
+    if contrast is not None and any(
+        value is not None for value in split_given
+    ):
+        raise ConfigError(
+            "Use either --contrast COLUMN=NUMERATOR/DENOMINATOR or the "
+            "--contrast-column/--contrast-numerator/--contrast-denominator "
+            "options, not both."
+        )
+    if contrast is not None:
+        if contrast.count("=") != 1 or contrast.count("/") != 1:
+            raise ConfigError(
+                "Invalid --contrast value: expected "
+                "COLUMN=NUMERATOR/DENOMINATOR with exactly one '=' and one '/'."
+            )
+        col, rest = contrast.split("=")
+        num, den = rest.split("/")
+        if not col or not num or not den:
+            raise ConfigError(
+                "Invalid --contrast value: column, numerator (test group) and "
+                "denominator (reference group) must all be non-empty."
+            )
+        return {"column": col, "numerator": num, "denominator": den}
+    if any(value is not None for value in split_given):
+        if any(value is None or value == "" for value in split_given):
+            raise ConfigError(
+                "Incomplete contrast options: --contrast-column, "
+                "--contrast-numerator and --contrast-denominator must all be "
+                "provided together; alternatively use --contrast "
+                "COLUMN=NUMERATOR/DENOMINATOR."
+            )
+        return {
+            "column": str(column),
+            "numerator": str(numerator),
+            "denominator": str(denominator),
+        }
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Agent 2: deterministic data and metadata audit (v0.1).",
@@ -1590,6 +2167,27 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--contrast",
+        metavar="COLUMN=NUMERATOR/DENOMINATOR",
+        help=(
+            "Explicit DESeq2 contrast direction: factor column, numerator "
+            "(test group) and denominator (reference group), for example "
+            "condition=drug/vehicle; denominator becomes the reference level."
+        ),
+    )
+    parser.add_argument(
+        "--contrast-column",
+        help="Contrast factor column (use with the numerator/denominator flags).",
+    )
+    parser.add_argument(
+        "--contrast-numerator",
+        help="Contrast numerator (test group) level.",
+    )
+    parser.add_argument(
+        "--contrast-denominator",
+        help="Contrast denominator (reference group) level.",
+    )
+    parser.add_argument(
         "--identity-manifest",
         help=(
             "Trusted genes-by-samples TSV identity manifest built from "
@@ -1597,6 +2195,36 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    try:
+        contrast = _parse_cli_contrast(
+            args.contrast,
+            args.contrast_column,
+            args.contrast_numerator,
+            args.contrast_denominator,
+        )
+    except ConfigError as exc:
+        out = Path(args.out)
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+            for stale_name in ("metadata_clean.tsv", "data_dictionary.md"):
+                stale = out / stale_name
+                if stale.exists():
+                    stale.unlink()
+        except OSError as write_exc:
+            print(
+                f"ERROR: Cannot prepare output directory '{out}' "
+                f"or remove stale outputs: {write_exc}"
+            )
+            return 2
+        return _write_error(
+            exc,
+            out,
+            Path(args.metadata),
+            Path(args.counts),
+            None,
+            "Invalid analysis configuration",
+            identity_manifest=args.identity_manifest,
+        )
     column_types: Any = None
     if args.column_types is not None:
         parsed_types: dict[str, str] = {}
@@ -1628,6 +2256,7 @@ def main(argv: list[str] | None = None) -> int:
         design_formula=args.design_formula,
         rscript_path=args.rscript_path,
         column_types=column_types,
+        contrast=contrast,
         identity_manifest=args.identity_manifest,
     )
 
