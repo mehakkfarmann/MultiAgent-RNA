@@ -1,1 +1,5 @@
 data/g05_fixtures/** -text
+data/v13_step1a_fixtures/** -text
+data/v13_step2_fixtures/** -text
+data/v13_mixed_type_fixtures/** -text
+data/v13_step3a_contrast_fixtures/** -text

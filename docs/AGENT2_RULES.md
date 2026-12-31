@@ -551,3 +551,245 @@ Fault-present and clean cases are tested for each new check, plus
 `test_deseq2_without_design_formula_is_not_performed_held_and_asks` and
 `test_unloadable_deseq2_package_is_recorded_unavailable_and_held`. Mutation
 checks are recorded in the task report.
+
+## 12. V13 Step 2 — design matrix, rank and residual df in R (2026-12-29)
+
+Step 2 builds the design matrix in R for runs that declare `design_formula`
+and checks matrix dimensions, QR rank, residual degrees of freedom, sample
+alignment and declared column types. Contrast estimability and nested LRT
+remain unimplemented, and `DESIGN-MODEL-003` still records that V13 is not
+cleared. Ruleset version remains `1.3.0` (`agent2/rules.py:12`); this step
+does not bump it.
+
+### 12.1 New configuration fields
+
+| Key | Behavior |
+|---|---|
+| `column_types` | Optional mapping metadata column -> `factor` or `numeric` (`agent2/config.py:64`). Keys must be non-empty without whitespace and values one of `factor`/`numeric` (`agent2/config.py:250-267`). Declared types decide how R codes formula columns; the validator never guesses a type. |
+| `--column-type COLUMN=TYPE` | Repeatable CLI pair writing the same mapping (`agent2/cli.py:2160`, parsed at `:2228-2243`); each pair must use `factor` or `numeric`. |
+
+### 12.2 New rule and finding codes
+
+`DESIGN-MODEL-004` "Design matrix dimensions, rank and residual degrees of
+freedom match R" is BLOCK with handler `check_design_matrix_r`
+(`agent2/rules.py:439-451`) and is mandatory whenever `design_formula` is
+declared. Expected text: "metadata columns are typed explicitly, rows align
+to the count-matrix sample order without dropping rows, model.matrix() uses
+the declared formula, QR rank is not below the column count and residual df
+is positive". Finding codes mapped to `DESIGN-MODEL-004`
+(`agent2/rules.py:536-547`): `COLUMN_TYPE_UNDECLARED`,
+`COLUMN_TYPE_UNKNOWN_COLUMN`, `DESIGN_NUMERIC_INVALID`,
+`DESIGN_SAMPLE_MISMATCH`, `DESIGN_MATRIX_FAILED`,
+`DESIGN_MATRIX_RANK_DEFICIENT`, `DESIGN_MATRIX_NO_RESIDUAL_DF`,
+`DESIGN_MATRIX_RANK_UNSTABLE`. The rule is in `ANALYSIS_ONLY_RULES`
+(`agent2/decisions.py:92`), so its findings hold only
+`differential_expression` and metadata export stays independent.
+
+### 12.3 R-side behavior
+
+`agent2/r_helper.R` builds the model matrix from decoded columns with the
+declared formula and runs `qr(design_matrix, LAPACK = FALSE, tol =
+rank_tolerance)` with `rank_tolerance <- 1e-7` (`agent2/r_helper.R:973`,
+`:979`); `DesignMatrixResult.rank_tolerance` defaults to `1e-7`
+(`agent2/r_bridge.py:99`) and is parsed from the response (`:602-603`).
+Rank is recomputed at `tol/10` and `tol*10` as a sensitivity probe; the
+comment in `agent2/r_helper.R` states the factor-of-10 probe is an arbitrary
+engineering default, not from a paper or R documentation, and needs review. A
+rank change under the probe flags review only (`DESIGN_MATRIX_RANK_UNSTABLE`,
+info, status `POTENTIAL`, `agent2/cli.py:1003-1023`) and never changes the
+reported rank automatically. `residual_df <- n - rank`. The result records
+coefficient names, sample order, factor levels, reference levels, symbol
+types and declarations, `contrast_coding = "contr.treatment"`, scaling
+"none; columns used as supplied, no centering or standardization" and
+unitless design-matrix coding. Non-finite matrix entries are rejected before
+rank is computed.
+
+### 12.4 CLI decision flow
+
+- `rank < p`: blocking `DESIGN_MATRIX_RANK_DEFICIENT` — the requested model
+  effects are not jointly estimable (`agent2/cli.py:959-984`).
+- `residual_df == 0`: blocking `DESIGN_MATRIX_NO_RESIDUAL_DF`
+  (`agent2/cli.py:985-1002`).
+- Helper failure, timeout or missing Rscript: `DESIGN-MODEL-004`
+  `NOT_PERFORMED` / `UNVERIFIED` (`agent2/cli.py:836-843`, `:1110-1119`),
+  never PASS.
+- Matrix result rejected before construction: blocking finding plus
+  `DESIGN-MODEL-004` "Design matrix rejected before construction"
+  (`agent2/cli.py:1086-1109`).
+- The audit `design_matrix` record (`agent2/cli.py:930-954`) carries
+  `symbol_types`, `symbol_declarations`, `contrast_coding`, contrast fields,
+  `rank_tolerance`, `unstable_rank`, `qr_method`, `scaling` and `units`.
+
+### 12.5 Tests
+
+`tests/test_v13_step2_design_matrix.py` (25 test functions) covers rule
+registration and code mapping, the mandatory prerequisite for declared-formula
+runs, `column_types` roundtrip and invalid values, dimensions and rank
+matching R, undeclared numeric-looking columns held with a request to
+declare, declared factor/numeric behavior, numeric invalid/missing/non-finite
+values rejected before the matrix, rows following the count-matrix sample
+order (an extra row is not dropped, a missing sample is rejected),
+rank-deficient and zero-residual-df critical holds on
+`differential_expression` only, the near-boundary rank flag and stable-rank
+cases, the `design_matrix` audit record fields, `limma_processed` without
+formula held and with formula built, PASS not clearing V13 (the remaining
+reasons must mention contrast and LRT; the test also asserts the `V13` row
+of `docs/qa/GAP_TABLE.md` stays `| PARTIAL |`, `:861-867`), and helper
+failure/timeout and missing Rscript as `NOT_PERFORMED` holds. Fixtures are
+generated by `scripts/generate_v13_step2_fixtures.py` into
+`data/v13_step2_fixtures/`.
+
+## 13. V13 Step 3a — explicit contrast declaration (2026-12-30)
+
+Step 3a makes the contrast an explicit user declaration for `deseq2` runs
+with `design_formula`: the factor `column`, the `numerator` (test group) and
+the `denominator` (reference group). The validator never guesses direction
+from alphabetical order or names such as control. There is no DESeq2 run and
+no estimability check in this step; numeric and interaction contrasts remain
+on hold. `DESIGN-MODEL-003` still records that V13 is not cleared. This is
+V13 Step 3a (contrast), not the older "Step 3A — design type and processed
+data" in section 10 above.
+
+### 13.1 New configuration fields and CLI options
+
+| Key | Behavior |
+|---|---|
+| `contrast` | Optional mapping with exactly the keys `column`, `numerator`, `denominator` (`agent2/config.py:67`). `_normalize_contrast` (`agent2/config.py:137-173`) rejects unknown or missing keys, empty strings and leading/trailing whitespace; the error text names the CLI `--contrast COLUMN=NUMERATOR/DENOMINATOR` (or `--contrast-column`, `--contrast-numerator`, `--contrast-denominator`) and the YAML form `contrast: {column, numerator, denominator}`. |
+| Resolution order | Explicit parameter > file `contrast:` mapping > flat YAML keys `contrast_column`/`contrast_numerator`/`contrast_denominator`; partial flat keys are rejected (`agent2/config.py:344-385`). |
+| CLI | `--contrast COLUMN=NUMERATOR/DENOMINATOR` or the three split flags (`agent2/cli.py:2169-2189`, `_parse_cli_contrast` `:2053-2059`); CLI overrides YAML; parse errors exit 2. |
+| Audit | The contrast is recorded through `CONTRAST_KEYS` only when declared (`agent2/config.py:87-95`), so an audit without a contrast keeps its earlier shape. |
+
+### 13.2 New rule and finding codes
+
+`DESIGN-CONTRAST-001` "Declared contrast uses an observed factor column and
+two distinct groups" is BLOCK with handler `check_contrast`
+(`agent2/rules.py:453-466`) and is mandatory only for `deseq2` with a
+formula. Expected text: the contrast column exists in metadata and
+`design_formula`, is a categorical factor, numerator and denominator are
+observed levels that differ, the denominator is used as the reference level
+in the design matrix, and numeric and interaction contrasts remain on hold.
+Finding codes mapped to `DESIGN-CONTRAST-001` (`agent2/rules.py:548-554`):
+`CONTRAST_MISSING`, `CONTRAST_COLUMN_UNKNOWN`,
+`CONTRAST_COLUMN_NOT_IN_FORMULA`, `CONTRAST_NUMERIC_UNSUPPORTED`,
+`CONTRAST_INTERACTION_UNSUPPORTED`, `CONTRAST_NUMERATOR_EQUALS_DENOMINATOR`,
+`CONTRAST_LEVEL_UNKNOWN`. The rule is in `ANALYSIS_ONLY_RULES`
+(`agent2/decisions.py:93`).
+
+### 13.3 CLI decision flow
+
+- No contrast supplied: blocking `CONTRAST_MISSING` status `MISSING`
+  (`agent2/cli.py:772-809`). The message lists the factor columns and
+  observed levels in the declared formula via `_format_factor_columns`
+  (`agent2/cli.py:182-187`; at most 5 columns and 5 levels each, offending
+  items capped at 5 plus a count), asks the user to choose the factor column,
+  numerator and denominator, and states the validator does not guess
+  direction from alphabetical order or names such as control.
+- Formula not usable: `DESIGN-CONTRAST-001` `NOT_PERFORMED` / `UNVERIFIED`
+  with reasons keyed by formula state (`deseq2_unavailable`, `empty`,
+  `rejected`, `helper_error`; `agent2/cli.py:744-771`, `:1121-1130`), never
+  PASS.
+- Invalid contrast: blocking with the matching `CONTRAST_*` code and a clear
+  message (`agent2/cli.py:1147-1162`).
+- Valid contrast: the denominator becomes the design-matrix reference level
+  (R side `contrast_coding = "contr.treatment"`), and the contrast is
+  recorded in the `design_matrix` audit record (`agent2/cli.py:930-954`).
+  With three groups the reference level is the declared denominator, not the
+  alphabetically first level.
+
+### 13.4 Tests
+
+`tests/test_v13_step3a_contrast.py` (19 test functions) covers
+registration and code mapping, mandatory only for `deseq2` with a formula,
+YAML mapping and flat keys loaded and recorded, no-contrast keeping the
+earlier audit shape, CLI forms parsing to one mapping, CLI parse errors and
+invalid YAML exiting 2, CLI overriding YAML, missing contrast held and
+asking, invalid contrast held, the valid contrast using the denominator as
+reference with an audit record, three groups, numeric and interaction
+unsupported, `deseq2` unavailable / rejected formula / Rscript unavailable
+as `NOT_PERFORMED`, and the factor-column preview capped at five with a
+count. Fixtures are generated by
+`scripts/generate_v13_step3a_contrast_fixtures.py` into
+`data/v13_step3a_contrast_fixtures/`.
+
+## 14. DATA-SUMMARY-001 — summary rows in gene_id (2026-12-29)
+
+Count matrices must contain gene features only. Aligner/quantifier summary
+rows in `gene_id` are not gene features and hold `differential_expression`.
+
+### 14.1 Rule and behavior
+
+`DATA-SUMMARY-001` "Count matrix gene_id excludes summary rows" is BLOCK
+with handler `check_summary_rows` (`agent2/rules.py:297-304`); finding code
+`SUMMARY_ROW` maps to it (`agent2/rules.py:522`). `SUMMARY_ROW_NAMES`
+(`agent2/checks.py:71-83`) lists `N_unmapped`, `N_multimapping`,
+`N_noFeature`, `N_ambiguous` (featureCounts/HTSeq-style summaries) and
+`__no_feature`, `__ambiguous`, `__too_low_aQual`, `__not_aligned`,
+`__alignment_not_unique` (STAR-style summaries). `check_summary_rows`
+(`agent2/checks.py:2287`) returns early when there is no `gene_id` column;
+otherwise it collects the unique stripped `gene_id` values that are in the set
+and records a blocking finding "N summary row(s) found in gene_id: {preview}.
+These are not gene features; remove them from the count matrix before
+differential expression." The suggestion says to remove the rows and rerun,
+and that the validator never removes or changes rows automatically. The
+preview is capped at 5 offending items (`SUMMARY_ROW_PREVIEW_LIMIT`,
+`agent2/checks.py:86`) followed by "; ... and N more". The CLI wires the rule
+with `performed=has_gene_id` and the reason "Skipped because the gene_id
+column is missing." (`agent2/cli.py:1906-1915`), so a matrix without
+`gene_id` reports the rule as not performed, never PASS. The rule is in
+`ANALYSIS_ONLY_RULES` (`agent2/decisions.py:75`): the finding holds only
+`differential_expression` and metadata export stays independent.
+
+### 14.2 Tests
+
+`tests/test_summary_rows.py` (4 test functions) covers each summary row name
+held as its own finding (parametrized, `:102`), normal gene IDs not triggering
+(`:152`), the preview showing at most five items while the input file is
+preserved (`:175`), and the finding holding expression when prerequisites are
+assessed (`:210`). Fixtures are built inline in the test module
+(`tests/test_summary_rows.py:17-63`); no generator script is involved.
+
+## 15. Mixed-type formula column hold (2026-12-29)
+
+A formula column whose values look numeric, or that mixes numeric and
+non-numeric values, must have a declared type before the design matrix is
+built; the validator neither guesses nor silently treats such a column as
+text groups.
+
+### 15.1 Behavior
+
+In `agent2/r_helper.R`, a formula column whose values all parse as numbers
+but is not declared in `column_types` is rejected with `COLUMN_TYPE_UNDECLARED`
+("Column '%s' in the design formula looks numeric (%d value(s) parse as
+numbers) but is not declared in column_types; it was not guessed as factor or
+numeric", `agent2/r_helper.R:863-877`). A column mixing numeric and
+non-numeric values without a declaration is rejected with the same code
+("Column '%s' in the design formula mixes numeric and non-numeric values (%d
+non-numeric of %d value(s)) but is not declared in column_types; it was not
+silently treated as text groups", `agent2/r_helper.R:895`), with per-item
+evidence of the non-numeric rows. An all-text undeclared column keeps the
+default factor behavior. A mixed column declared `factor` is allowed as
+factor; declared `numeric` with non-numeric values is still rejected. A mixed
+column that is not in the formula does not block the matrix.
+
+### 15.2 Severity and suggestions
+
+`COLUMN_TYPE_UNDECLARED` and `COLUMN_TYPE_UNKNOWN_COLUMN` are CRITICAL
+("Spec 11.1 Critical: a formula column has numeric or mixed numeric/non-numeric
+values but no declared factor/numeric type, so the model matrix coding is
+ambiguous and the validator will not guess it.",
+`agent2/decisions.py:399-415`) and map to `DESIGN-MODEL-004`
+(`agent2/rules.py:536-547`). CLI suggestions (`agent2/cli.py:1048-1059`):
+fix the value(s) or declare the column as factor or numeric in
+`column_types` or with `--column-type COLUMN=TYPE`; the validator will not
+guess or change data.
+
+### 15.3 Tests
+
+`tests/test_v13_mixed_type_formula_columns.py` (6 test functions) covers the
+mixed undeclared column holding differential expression with evidence
+(`:136`), the bridge reporting no matrix (`:215`), all-text undeclared keeping
+default factor behavior (`:238`), declared factor mixed allowed (`:263`),
+declared numeric mixed still rejected (`:292`), and a mixed column outside the
+formula not blocking the matrix (`:327`). Fixtures (cases `mixed_dose`,
+`text_group`) are generated by `scripts/generate_v13_mixed_type_fixtures.py`
+into `data/v13_mixed_type_fixtures/`.
