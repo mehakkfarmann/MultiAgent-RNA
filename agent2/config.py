@@ -60,6 +60,9 @@ class AuditConfig:
     # Keyword-only so older positional calls cannot silently set the wrong field.
     design_type: str = field(kw_only=True)
     design_formula: str | None = field(default=None, kw_only=True)
+    # V13 Step 4a: optional reduced formula declared alongside the design
+    # formula. Validation only; nesting/rank/LRT checks are not implemented.
+    reduced_formula: str | None = field(default=None, kw_only=True)
     rscript_path: str | None = field(default=None, kw_only=True)
     column_types: Mapping[str, str] = field(
         default_factory=dict, kw_only=True
@@ -93,6 +96,11 @@ class AuditConfig:
                 }
             else:
                 result["contrast"] = self.contrast
+        # Backward compatibility: configs without a reduced formula keep the
+        # exact earlier audit["config"] shape; a declared reduced formula is
+        # recorded (V13 Step 4a).
+        if self.reduced_formula is not None:
+            result["reduced_formula"] = self.reduced_formula
         return result
 
 
@@ -240,6 +248,19 @@ def validate_config(config: AuditConfig) -> AuditConfig:
         raise _config_error(
             "design_formula must be a non-empty string when supplied."
         )
+    if config.reduced_formula is not None and (
+        not isinstance(config.reduced_formula, str)
+        or not config.reduced_formula.strip()
+    ):
+        raise _config_error(
+            "reduced_formula must be a non-empty string when supplied."
+        )
+    if config.reduced_formula is not None and config.design_formula is None:
+        raise _config_error(
+            "reduced_formula requires design_formula: supply both formulas or "
+            "neither. The validator will not guess or derive a reduced formula "
+            "from the design formula."
+        )
     if config.rscript_path is not None and (
         not isinstance(config.rscript_path, str)
         or not config.rscript_path.strip()
@@ -283,6 +304,7 @@ def resolve_config(
     processing_description: str | None = None,
     outlier_mad: float | None = None,
     design_formula: str | None = None,
+    reduced_formula: str | None = None,
     rscript_path: str | None = None,
     column_types: Mapping[str, str] | None = None,
     contrast: Mapping[str, str] | None = None,
@@ -335,6 +357,11 @@ def resolve_config(
         design_formula
         if design_formula is not None
         else file_values.get("design_formula")
+    )
+    chosen_reduced = (
+        reduced_formula
+        if reduced_formula is not None
+        else file_values.get("reduced_formula")
     )
     chosen_rscript = (
         rscript_path
@@ -441,6 +468,8 @@ def resolve_config(
     )
     if isinstance(chosen_formula, str):
         chosen_formula = chosen_formula.strip()
+    if isinstance(chosen_reduced, str):
+        chosen_reduced = chosen_reduced.strip()
     if isinstance(chosen_rscript, str):
         stripped_rscript = chosen_rscript.strip()
         chosen_rscript = str(Path(stripped_rscript)) if stripped_rscript else ""
@@ -455,6 +484,7 @@ def resolve_config(
             outlier_mad=chosen_outlier_mad,
             design_type=chosen_design_type.strip(),
             design_formula=chosen_formula,
+            reduced_formula=chosen_reduced,
             rscript_path=chosen_rscript,
             column_types=chosen_column_types,
             contrast=normalized_contrast,
@@ -472,9 +502,11 @@ def config_help() -> str:
         + "|".join(DESIGN_TYPES)
         + "}, or --config audit.yaml. Optional: --pairing-variable NAME, "
         "--processing-description TEXT, --outlier-mad NUMBER (default 3.0), "
-        "--design-formula FORMULA, --rscript-path PATH, "
+        "--design-formula FORMULA, --reduced-formula FORMULA (optional; "
+        "requires --design-formula), --rscript-path PATH, "
         "--column-type COLUMN=TYPE (repeatable; factor|numeric), "
         "--contrast COLUMN=NUMERATOR/DENOMINATOR (or --contrast-column NAME "
         "--contrast-numerator TEST_GROUP --contrast-denominator REFERENCE_GROUP); "
-        "YAML: contrast: {column, numerator, denominator}."
+        "YAML: contrast: {column, numerator, denominator}, "
+        "reduced_formula: FORMULA (optional; requires design_formula)."
     )

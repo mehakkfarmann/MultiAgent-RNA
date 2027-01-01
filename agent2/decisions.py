@@ -397,6 +397,16 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "reliably.",
     ),
     (
+        "REDUCED_FORMULA_REJECTED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the requested reduced formula contains syntax "
+        "outside the safe R AST subset or names data the model cannot be "
+        "built from, so the requested reduced-model comparison cannot be "
+        "evaluated without risking code execution in the analysis engine.",
+    ),
+    (
         "COLUMN_TYPE_UNDECLARED",
         "blocking",
     ): (

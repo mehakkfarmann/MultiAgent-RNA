@@ -508,6 +508,7 @@ def run(
     processing_description: str | None = None,
     outlier_mad: float | None = None,
     design_formula: str | None = None,
+    reduced_formula: str | None = None,
     rscript_path: str | None = None,
     column_types: Mapping[str, str] | None = None,
     contrast: Mapping[str, str] | None = None,
@@ -541,6 +542,7 @@ def run(
                     processing_description,
                     outlier_mad,
                     design_formula,
+                    reduced_formula,
                     rscript_path,
                     column_types,
                     contrast,
@@ -561,6 +563,7 @@ def run(
                 processing_description=processing_description,
                 outlier_mad=outlier_mad,
                 design_formula=design_formula,
+                reduced_formula=reduced_formula,
                 rscript_path=rscript_path,
                 column_types=column_types,
                 contrast=contrast,
@@ -689,6 +692,64 @@ def _run(
                     f"Formula passed R AST restriction before evaluation; "
                     f"{discovery.r_version}; {deseq2_note}."
                 )
+                if config.reduced_formula is not None:
+                    # V13 Step 4a: the declared reduced formula goes through
+                    # the same R safe AST restriction as the design formula.
+                    # Nesting, rank and LRT checks are not implemented yet.
+                    reduced_validation = r_bridge.validate_formula(
+                        config.reduced_formula,
+                        md,
+                        discovery,
+                    )
+                    if reduced_validation.status == "ok":
+                        observed = (
+                            f"{observed} Reduced formula "
+                            f"'{config.reduced_formula}' passed the R AST "
+                            f"restriction before evaluation; nesting, rank "
+                            f"and LRT checks are not implemented yet."
+                        )
+                    elif reduced_validation.status == "rejected":
+                        result.add(
+                            "blocking",
+                            "REDUCED_FORMULA_REJECTED",
+                            (
+                                "Reduced formula "
+                                f"'{config.reduced_formula}' was rejected "
+                                "before evaluation: "
+                                f"{reduced_validation.message}"
+                            ),
+                            (
+                                "Supply a right-hand-side-only reduced formula "
+                                "using declared metadata columns, +, *, :, and "
+                                "0/1/-1 intercept constants; function calls "
+                                "and other expressions are rejected before "
+                                "evaluation. The validator does not guess, "
+                                "replace or change a formula."
+                            ),
+                            affected="analysis configuration",
+                            observed=(
+                                f"design_formula='{config.design_formula}'; "
+                                f"reduced_formula='{config.reduced_formula}'; "
+                                "R rejection code: "
+                                f"{reduced_validation.error_code or 'FORMULA_UNSAFE'}; "
+                                f"{reduced_validation.message}"
+                            ),
+                        )
+                    else:
+                        # Helper failure for the reduced formula only: the
+                        # check cannot PASS; the design formula itself was
+                        # validated, so matrix/contrast work continues.
+                        result.not_performed(
+                            "DESIGN-MODEL-002",
+                            (
+                                "Model check not performed because the design "
+                                "formula passed but the reduced formula could "
+                                "not be validated by the R formula helper: "
+                                f"{reduced_validation.message}"
+                            ),
+                            affected="analysis configuration",
+                            status="UNVERIFIED",
+                        )
                 result.record_check(
                     "DESIGN-MODEL-002",
                     formula_first_issue,
@@ -907,7 +968,9 @@ def _run(
             if matrix_result.status == "ok":
                 design_matrix_record = {
                     "design_formula": config.design_formula,
-                    "reduced_formula": None,
+                    # V13 Step 4a: recorded as declared; None when not
+                    # declared. No nesting/rank/LRT assessment is made here.
+                    "reduced_formula": config.reduced_formula,
                     "engine": "R",
                     "engine_version": (
                         matrix_result.r_version or discovery.r_version
@@ -2200,6 +2263,15 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--reduced-formula",
+        help=(
+            "Optional right-hand-side-only reduced formula validated in R "
+            "before evaluation with the same safe subset as --design-formula "
+            "(requires --design-formula; for example '~ batch'). Nesting, "
+            "rank and LRT checks are not implemented yet."
+        ),
+    )
+    parser.add_argument(
         "--rscript-path",
         help="Configured Rscript executable path; otherwise RSCRIPT then PATH.",
     )
@@ -2301,6 +2373,7 @@ def main(argv: list[str] | None = None) -> int:
         processing_description=args.processing_description,
         outlier_mad=args.outlier_mad,
         design_formula=args.design_formula,
+        reduced_formula=args.reduced_formula,
         rscript_path=args.rscript_path,
         column_types=column_types,
         contrast=contrast,
