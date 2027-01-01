@@ -245,6 +245,10 @@ _CONTRAST_SUGGESTIONS = {
         "contrast column, or correct the metadata values if a group is missing; "
         "the validator does not invent levels."
     ),
+    "CONTRAST_NO_INTERCEPT_UNSUPPORTED": (
+        "Write the design formula without 0 or -1 so the intercept term is "
+        "kept, then rerun; the validator never changes the formula."
+    ),
 }
 
 
@@ -1176,6 +1180,49 @@ def _run(
                         ),
                         affected="analysis configuration",
                         observed=message,
+                    )
+                    result.record_check(
+                        "DESIGN-CONTRAST-001",
+                        contrast_first_issue,
+                        affected="analysis configuration",
+                    )
+                elif (
+                    matrix_result is not None
+                    and matrix_result.status == "ok"
+                    and "(Intercept)" not in matrix_result.coefficient_names
+                ):
+                    # A no-intercept formula (0 or -1) has no reference-level
+                    # coefficient, so the declared contrast cannot be
+                    # evaluated as specified. Hold here instead of recording
+                    # PASS; the validator never changes the formula.
+                    coefficient_text = _preview_list(
+                        matrix_result.coefficient_names
+                    )
+                    result.add(
+                        "blocking",
+                        "CONTRAST_NO_INTERCEPT_UNSUPPORTED",
+                        (
+                            "The design formula drops the intercept (0 or "
+                            "-1), so the R design matrix has no "
+                            "'(Intercept)' column; observed coefficients: ["
+                            f"{coefficient_text}]. The declared contrast "
+                            f"'{declared['column']}' '{declared['numerator']}' "
+                            f"vs '{declared['denominator']}' needs the "
+                            "denominator as the reference level of the "
+                            "design matrix, which a no-intercept design does "
+                            "not provide. Write the formula without 0 or -1 "
+                            "so the intercept is kept; the validator never "
+                            "changes the formula."
+                        ),
+                        _CONTRAST_SUGGESTIONS[
+                            "CONTRAST_NO_INTERCEPT_UNSUPPORTED"
+                        ],
+                        affected="analysis configuration",
+                        observed=(
+                            f"design formula '{config.design_formula}' "
+                            f"produced coefficients [{coefficient_text}]; "
+                            "no '(Intercept)' column"
+                        ),
                     )
                     result.record_check(
                         "DESIGN-CONTRAST-001",

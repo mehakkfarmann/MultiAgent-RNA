@@ -521,6 +521,16 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "observed level of the contrast column, so the requested comparison "
         "cannot be defined.",
     ),
+    (
+        "CONTRAST_NO_INTERCEPT_UNSUPPORTED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the design formula drops the intercept (0 or "
+        "-1), so the design matrix has no reference-level coefficient and "
+        "the declared contrast cannot be evaluated against a reference "
+        "group as specified.",
+    ),
     # ----------------------------------------------------------- warnings
     (
         "WHITESPACE",
