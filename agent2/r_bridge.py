@@ -115,6 +115,17 @@ class DesignMatrixResult:
     nested: bool | None = None
     rank_difference: int | None = None
     reduced_coefficient_names: tuple[str, ...] = ()
+    # V13 Step 3b: contrast estimability results. estimability_status is
+    # one of "not_requested", "ok" or "failed". When the check failed, the
+    # full-matrix fields above are unaffected; estimable/contrast_rank stay
+    # None and estimability_error_code/estimability_message carry the
+    # reason.
+    estimability_status: str = "not_requested"
+    estimability_error_code: str = ""
+    estimability_message: str = ""
+    estimable: bool | None = None
+    contrast_rank: int | None = None
+    estimability_coefficient: str = ""
 
 
 def _encode_hex(value: str) -> str:
@@ -679,6 +690,33 @@ def build_design_matrix(
                     "reduced_status 'ok' requires reduced_p, reduced_rank "
                     "and rank_difference integer fields"
                 )
+
+        # V13 Step 3b: contrast estimability results. Lenient parsing
+        # mirroring the reduced block above; an unexpected estimability
+        # status or missing 'ok' fields is a protocol error (ValueError ->
+        # R_HELPER_RESPONSE_INVALID), never a silently wrong verdict.
+        estimability_status = response.get("estimability_status", "not_requested")
+        if estimability_status not in ("not_requested", "ok", "failed"):
+            raise ValueError(
+                "unexpected estimability_status response field: "
+                f"{estimability_status!r}"
+            )
+        estimable: bool | None = None
+        contrast_rank: int | None = None
+        if estimability_status == "ok":
+            raw_estimable = response.get("estimable", "")
+            if raw_estimable not in ("true", "false"):
+                raise ValueError(
+                    "unexpected estimable response field: "
+                    f"{raw_estimable!r} for estimability_status 'ok'"
+                )
+            estimable = raw_estimable == "true"
+            contrast_rank = _optional_int_field("contrast_rank")
+            if contrast_rank is None:
+                raise ValueError(
+                    "estimability_status 'ok' requires the contrast_rank "
+                    "integer field"
+                )
         return DesignMatrixResult(
             status="ok",
             error_code=None,
@@ -725,6 +763,18 @@ def build_design_matrix(
             rank_difference=rank_difference,
             reduced_coefficient_names=_decode_hex_list(
                 response.get("reduced_coefficient_names_hex")
+            ),
+            estimability_status=estimability_status,
+            estimability_error_code=response.get(
+                "estimability_error_code", ""
+            ),
+            estimability_message=_decode_hex(
+                response.get("estimability_message_hex")
+            ),
+            estimable=estimable,
+            contrast_rank=contrast_rank,
+            estimability_coefficient=_decode_hex(
+                response.get("estimability_coefficient_hex")
             ),
         )
     except (TypeError, ValueError) as exc:

@@ -1064,6 +1064,37 @@ def _run(
                             ),
                         }
                     )
+                if matrix_result.estimability_status != "not_requested":
+                    # V13 Step 3b: contrast estimability results, recorded
+                    # only when a contrast was actually sent for assessment.
+                    # On the failed path estimable/contrast_rank are None
+                    # (audit JSON null) and estimability_error_code/
+                    # estimability_message carry the reason; the full-matrix
+                    # fields above are unaffected.
+                    design_matrix_record.update(
+                        {
+                            "estimability_status": (
+                                matrix_result.estimability_status
+                            ),
+                            "estimable": matrix_result.estimable,
+                            "contrast_rank": matrix_result.contrast_rank,
+                            "estimability_coefficient": (
+                                matrix_result.estimability_coefficient or None
+                            ),
+                            "estimability_error_code": (
+                                matrix_result.estimability_error_code or None
+                            ),
+                            "estimability_message": (
+                                matrix_result.estimability_message or None
+                            ),
+                            "estimability_criterion": (
+                                "estimable means the contrast vector c lies "
+                                "in the row space of X: rank(rbind(X, c)) == "
+                                "rank(X) under qr(X, LAPACK=FALSE, "
+                                f"tol={matrix_result.rank_tolerance})"
+                            ),
+                        }
+                    )
                 n = matrix_result.n
                 p = matrix_result.p
                 rank = matrix_result.rank
@@ -1386,6 +1417,10 @@ def _run(
 
         if contrast_plan is not None:
             contrast_first_issue = len(result.issues)
+            # V13 Step 3b: True only when DESIGN-CONTRAST-001 accepted the
+            # declared contrast (001 remains the sole authority on
+            # acceptance); it gates the DESIGN-CONTRAST-002 recorder below.
+            contrast_accepted = False
             contrast_status = contrast_plan.get("status")
             if contrast_status == "not_performed":
                 result.not_performed(
@@ -1504,6 +1539,7 @@ def _run(
                     )
                     == declared["denominator"]
                 ):
+                    contrast_accepted = True
                     result.record_check(
                         "DESIGN-CONTRAST-001",
                         contrast_first_issue,
@@ -1548,6 +1584,143 @@ def _run(
                         status="UNVERIFIED",
                     )
 
+            # V13 Step 3b: record DESIGN-CONTRAST-002 on every path of this
+            # block. The estimability computation runs only for a contrast
+            # accepted by DESIGN-CONTRAST-001 (001 remains the sole authority
+            # on acceptance); every other path records NOT_PERFORMED with a
+            # reason and never PASS. An unassessed DESIGN-CONTRAST-002 is a
+            # mandatory group prerequisite, so decisions.py holds
+            # differential_expression; a non-estimable contrast adds a
+            # blocking CONTRAST_NOT_ESTIMABLE issue that also holds.
+            if contrast_accepted:
+                if (
+                    matrix_result is not None
+                    and matrix_result.estimability_status == "ok"
+                ):
+                    coefficient_text = (
+                        matrix_result.estimability_coefficient or "unknown"
+                    )
+                    if matrix_result.estimable:
+                        result.record_check(
+                            "DESIGN-CONTRAST-002",
+                            contrast_first_issue,
+                            affected="analysis configuration",
+                            observed=(
+                                f"Contrast vector c for coefficient "
+                                f"'{coefficient_text}' is estimable: "
+                                f"rank(rbind(X, c)) == rank(X) == "
+                                f"{matrix_result.rank} under qr(LAPACK=FALSE, "
+                                f"tol={matrix_result.rank_tolerance})."
+                            ),
+                        )
+                    else:
+                        # Fresh index: CONTRAST_NOT_ESTIMABLE is the only
+                        # issue added between here and record_check.
+                        estimability_first_issue = len(result.issues)
+                        result.add(
+                            "blocking",
+                            "CONTRAST_NOT_ESTIMABLE",
+                            (
+                                "The declared contrast is not estimable "
+                                "under the design matrix: "
+                                f"rank(rbind(X, c)) = "
+                                f"{matrix_result.contrast_rank} is above "
+                                f"rank(X) = {matrix_result.rank}, so the "
+                                f"contrast vector c for coefficient "
+                                f"'{coefficient_text}' does not lie in the "
+                                "row space of X. The requested comparison "
+                                f"'{declared['column']}' "
+                                f"'{declared['numerator']}' vs "
+                                f"'{declared['denominator']}' cannot be "
+                                "estimated from this design; "
+                                "differential_expression is held. The "
+                                "validator never changes the formula, the "
+                                "data or the contrast."
+                            ),
+                            (
+                                "Review the design for confounding between "
+                                "the contrast column and other model terms "
+                                "(for example, a condition level that "
+                                "perfectly coincides with a batch level), "
+                                "then declare a formula or contrast the "
+                                "data can identify and rerun."
+                            ),
+                            affected="analysis configuration",
+                            observed=(
+                                f"column '{declared['column']}': numerator "
+                                f"'{declared['numerator']}' vs denominator "
+                                f"'{declared['denominator']}'; coefficient "
+                                f"'{coefficient_text}'; rank(X) = "
+                                f"{matrix_result.rank}, rank(rbind(X, c)) = "
+                                f"{matrix_result.contrast_rank}; "
+                                f"qr(LAPACK=FALSE, "
+                                f"tol={matrix_result.rank_tolerance})"
+                            ),
+                            expected=(
+                                "rank(rbind(X, c)) == rank(X) for the "
+                                "contrast vector built from the "
+                                "design-matrix columns"
+                            ),
+                        )
+                        result.record_check(
+                            "DESIGN-CONTRAST-002",
+                            estimability_first_issue,
+                            affected="analysis configuration",
+                        )
+                else:
+                    if (
+                        matrix_result is not None
+                        and matrix_result.estimability_status == "failed"
+                    ):
+                        detail = (
+                            f"{matrix_result.estimability_error_code}: "
+                            f"{matrix_result.estimability_message}"
+                        )
+                    elif matrix_result is not None:
+                        detail = (
+                            matrix_result.message
+                            or (
+                                "the helper did not report an estimability "
+                                "result"
+                            )
+                        )
+                    else:
+                        detail = "design matrix was not built"
+                    result.not_performed(
+                        "DESIGN-CONTRAST-002",
+                        (
+                            "The declared contrast was accepted, but "
+                            "contrast estimability could not be assessed: "
+                            f"{detail}"
+                        ),
+                        affected="analysis configuration",
+                        status="UNVERIFIED",
+                    )
+            elif contrast_status == "valid":
+                result.not_performed(
+                    "DESIGN-CONTRAST-002",
+                    (
+                        "The declared contrast was not accepted by "
+                        "DESIGN-CONTRAST-001, so contrast estimability was "
+                        "not assessed; differential_expression remains "
+                        "held until an estimable contrast is declared."
+                    ),
+                    affected="analysis configuration",
+                    status="UNVERIFIED",
+                )
+            else:
+                result.not_performed(
+                    "DESIGN-CONTRAST-002",
+                    (
+                        "The declared contrast was not validated by "
+                        "DESIGN-CONTRAST-001, so contrast estimability was "
+                        "not assessed; differential_expression remains "
+                        "held until an estimable contrast is declared."
+                    ),
+                    affected="analysis configuration",
+                    status="UNVERIFIED",
+                )
+
         # V13 Step 4b: the nested LRT check stays NOT_PERFORMED, but when a
         # reduced formula was declared the reason records the computed rank
         # comparison (or the calculation failure/timeout). DESIGN-MODEL-003
@@ -1569,7 +1742,8 @@ def _run(
                     f"rank_reduced={matrix_result.reduced_rank}, "
                     f"nested={'yes' if matrix_result.nested else 'no'}, "
                     f"rank_difference={matrix_result.rank_difference}); "
-                    "contrast estimability and nested LRT checks are not "
+                    "contrast estimability is assessed separately by "
+                    "DESIGN-CONTRAST-002; the nested LRT check is not "
                     "implemented."
                 )
             elif matrix_result.reduced_status == "failed":
@@ -1577,17 +1751,19 @@ def _run(
                     "V13 is not cleared: the Step 4b reduced design matrix "
                     "calculation failed "
                     f"({matrix_result.reduced_error_code or 'REDUCED_DESIGN_FAILED'}"
-                    f": {matrix_result.reduced_message}); contrast "
-                    "estimability and nested LRT checks are NOT_PERFORMED "
-                    "and differential_expression is held while this "
+                    f": {matrix_result.reduced_message}); the nested LRT "
+                    "check is not implemented and contrast estimability is "
+                    "assessed separately by DESIGN-CONTRAST-002; "
+                    "differential_expression is held while this "
                     "prerequisite is unassessed."
                 )
             else:
                 model_003_reason = (
                     "V13 is not cleared: the reduced formula was validated "
                     "but the R helper reported reduced_status "
-                    f"'{matrix_result.reduced_status}'; contrast estimability "
-                    "and nested LRT checks are NOT_PERFORMED and "
+                    f"'{matrix_result.reduced_status}'; the nested LRT check "
+                    "is not implemented and contrast estimability is "
+                    "assessed separately by DESIGN-CONTRAST-002; "
                     "differential_expression is held while this prerequisite "
                     "is unassessed."
                 )
@@ -1603,8 +1779,9 @@ def _run(
                 "V13 is not cleared: the design matrix build did not succeed "
                 f"({matrix_result.error_code or 'HELPER_FAILURE'}: "
                 f"{matrix_result.message}), so the Step 4b reduced model "
-                "comparison is NOT_PERFORMED; contrast estimability and "
-                "nested LRT checks are not implemented and "
+                "comparison is NOT_PERFORMED; the nested LRT check is not "
+                "implemented and contrast estimability is assessed "
+                "separately by DESIGN-CONTRAST-002; "
                 "differential_expression is held while this prerequisite is "
                 "unassessed."
             )
@@ -1613,7 +1790,8 @@ def _run(
                 "V13 is not cleared: Step 2 checked design-matrix "
                 "dimensions, rank and residual df, and Step 3a checked "
                 "explicit contrast direction and reference-level assignment "
-                "only; contrast estimability and nested LRT checks are not "
+                "only; contrast estimability is assessed separately by "
+                "DESIGN-CONTRAST-002; the nested LRT check is not "
                 "implemented."
             )
         result.not_performed(

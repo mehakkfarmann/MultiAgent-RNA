@@ -1011,3 +1011,97 @@ the same-model gate (`rank_difference == 0` → `== -1` at
 `agent2/cli.py:1195`) makes
 `test_same_model_reduced_formula_is_held` fail; restoring from the `.bak`
 copy confirmed by SHA-256 makes it pass again. No old test was edited.
+
+## 19. V13 Step 3b — contrast estimability (2027-01-02)
+
+For a contrast accepted by `DESIGN-CONTRAST-001` (Step 3a), the fixed R
+helper builds the contrast vector c from the design matrix columns and
+checks it is estimable: `c'β` is estimable if and only if c lies in the row
+space of X, that is `rank(rbind(X, c)) == rank(X)`, under the same QR
+method and tolerance as Step 2 (`qr(..., LAPACK = FALSE, tol = 1e-7)`,
+`rank_tolerance` at `agent2/r_helper.R:1105`; estimability block at
+`agent2/r_helper.R:1232-1275`). The new rule is `DESIGN-CONTRAST-002`
+"Declared contrast vector is estimable under the design matrix"
+(`agent2/rules.py:484`), default severity BLOCK, check
+`check_contrast_estimability`; `CODE_TO_RULE` maps
+`CONTRAST_NOT_ESTIMABLE` to it (`agent2/rules.py:590`). The rule is in
+`ANALYSIS_ONLY_RULES` (`agent2/decisions.py:95`), so findings hold
+`differential_expression` only, and it is a mandatory group in the deseq2
+task specs whenever a formula is declared
+(`agent2/decisions.py:924`). `DESIGN-MODEL-003` stays `NOT_PERFORMED`.
+
+If the design matrix has full column rank, every contrast vector c passes;
+the check can only fail when X is rank-deficient and c is not in row(X).
+c is built from the same sample-reordered metadata columns the design
+matrix was built from: the indicator vector of the numerator level is
+compared against each design matrix column (`design_matrix[, j]`,
+`agent2/r_helper.R:1241` — column extraction, not linear `[[j]]` element
+indexing); the first exact value match gives the reported coefficient name
+(`make.names(paste0(column, numerator))`). If no column matches the
+indicator vector, the estimability side fails with
+`CONTRAST_ESTIMABILITY_VECTOR_NOT_FOUND` while the full design matrix
+result is unaffected.
+
+### 19.1 Audit keys
+
+The `design_matrix` block of `audit.json` records estimability keys
+whenever a contrast was actually sent for assessment (gated on
+`estimability_status != "not_requested"`, `agent2/cli.py:1067-1097`):
+
+| Key | Meaning |
+|---|---|
+| `estimability_status` | `not_requested` / `ok` / `failed` (`agent2/r_bridge.py` contract) |
+| `estimable` | true/false when `ok`; JSON null on the failed path |
+| `contrast_rank` | `rank(rbind(X, c))` when `ok`; JSON null on the failed path |
+| `estimability_coefficient` | design matrix coefficient the vector was built for |
+| `estimability_error_code` / `estimability_message` | on `failed`: `CONTRAST_ESTIMABILITY_VECTOR_NOT_FOUND` and the reason |
+| `estimability_criterion` | text of the criterion: rank(rbind(X, c)) == rank(X) under qr(LAPACK=FALSE, tol=...) |
+
+### 19.2 Hold behavior
+
+`agent2/cli.py:1587-1722` records `DESIGN-CONTRAST-002` on every path of
+the block:
+
+- contrast accepted and estimable → check PASS (CONFIRMED) with the observed
+  ranks and coefficient;
+- contrast accepted and not estimable → blocking `CONTRAST_NOT_ESTIMABLE`
+  issue (`Critical error` in the severity mapping,
+  `agent2/decisions.py:546-555`) plus the check record;
+  `differential_expression` is held;
+- contrast accepted but the estimability computation failed →
+  `NOT_PERFORMED` with status `UNVERIFIED` and the failure reason; the
+  unassessed mandatory group still holds `differential_expression`;
+- contrast not accepted (for example the no-intercept hold
+  `CONTRAST_NO_INTERCEPT_UNSUPPORTED`) or not validated → `NOT_PERFORMED`
+  with status `UNVERIFIED`; `DESIGN-CONTRAST-001` is the sole authority on
+  acceptance. A check without a usable input never reports PASS.
+
+The validator never changes the formula, the data or the contrast.
+
+### 19.3 Fixtures
+
+`scripts/generate_v13_step3b_estimability.py` →
+`data/v13_step3b_estimability_fixtures/confounded_batch`: 6 samples
+(D1–D3 drug, V1–V3 vehicle) with condition perfectly confounded with batch
+(D1–D3 in batch2, V1–V3 in batch1), so `~ condition + batch` gives a 6×3
+design with rank 2 and `c = (0, 1, 0)` for `conditiondrug` is not in
+row(X): `rank(rbind(X, c)) = 3 > 2 = rank(X)`. The good case reuses
+`data/v13_step3a_contrast_fixtures/two_groups` read-only (`~ condition +
+batch` is p=3, rank=3, coefficient `conditiondrug`).
+
+### 19.4 Tests
+
+`tests/test_v13_step3b_estimability.py` (6 test functions): good case
+estimable with `DESIGN-CONTRAST-002` PASS and `DESIGN-MODEL-003`
+`NOT_PERFORMED` (`:213`), confounded case not estimable with exactly one
+`CONTRAST_NOT_ESTIMABLE` issue held (`:249`), helper failure records
+`NOT_PERFORMED`/`UNVERIFIED` and never PASS (`:314`), no-intercept contrast
+not accepted skips estimability (`:366`), static code→rule→severity mapping
+including the `SEVERITY_MAPPING_TABLE` row (`:399`), task specs make
+estimability mandatory only for deseq2 with a formula (`:432`). Mutation
+check: replacing `estimable <- contrast_rank == rank` with `estimable <-
+TRUE` at `agent2/r_helper.R:1273` makes
+`test_bad_case_confounded_contrast_is_not_estimable` fail (`assert True is
+False` at `tests/test_v13_step3b_estimability.py:271`); restoring from the
+`.bak` copy confirmed by SHA-256 makes it pass again. No old test was
+edited.

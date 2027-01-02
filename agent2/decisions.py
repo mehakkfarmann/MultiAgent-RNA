@@ -92,6 +92,7 @@ ANALYSIS_ONLY_RULES = frozenset(
         "DESIGN-MODEL-004",  # R design-matrix dimensions, rank and residual df
         "DESIGN-MODEL-005",  # nested LRT reduced-formula hold rules
         "DESIGN-CONTRAST-001",  # explicit contrast direction and reference level
+        "DESIGN-CONTRAST-002",  # contrast estimability (Step 3b)
     }
 )
 
@@ -543,6 +544,16 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "group as specified.",
     ),
     (
+        "CONTRAST_NOT_ESTIMABLE",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the declared contrast vector is not in the row "
+        "space of the design matrix (rank(rbind(X, c)) is above rank(X)), "
+        "so the requested comparison is not estimable and differential "
+        "expression cannot proceed as specified.",
+    ),
+    (
         "REDUCED_NOT_NESTED",
         "blocking",
     ): (
@@ -910,6 +921,7 @@ def task_specs(config: Any) -> tuple[dict[str, Any], ...]:
         ]
         if getattr(config, "analysis_type", None) == "deseq2":
             model_groups_list.append(("DESIGN-CONTRAST-001",))
+            model_groups_list.append(("DESIGN-CONTRAST-002",))
         model_groups: tuple[tuple[str, ...], ...] = tuple(model_groups_list)
     elif getattr(config, "analysis_type", None) in {"deseq2", "limma_processed"}:
         model_groups = (("DESIGN-MODEL-003",),)

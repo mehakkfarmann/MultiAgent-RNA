@@ -621,6 +621,18 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
   rank_difference <- NULL
   reduced_coefficients <- character(0)
 
+  # V13 Step 3b: contrast estimability state. "not_requested" when no
+  # contrast was accepted for estimability assessment. Any estimability
+  # failure keeps status "ok" and is reported via
+  # estimability_status/estimability_error_code/estimability_message; the
+  # full-matrix response is never changed.
+  estimability_status <- "not_requested"
+  estimability_error_code <- ""
+  estimability_message <- ""
+  estimable <- NULL
+  contrast_rank <- NULL
+  estimability_coefficient <- ""
+
   if (reduced_requested) {
     # The reduced formula goes through the same safe AST restriction and the
     # same missing/placeholder/non-finite value checks as the full formula,
@@ -1207,6 +1219,63 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
     }
   }
 
+  # V13 Step 3b: contrast estimability check. For an accepted contrast the
+  # contrast vector c is built from the design-matrix columns and tested for
+  # membership in the row space of X: rank(rbind(X, c)) == rank(X), under the
+  # same QR method and tolerance (1e-7) used for the full rank above. The
+  # denominator is the reference level and the numerator a non-reference
+  # observed level, so numerator minus denominator is the treatment-contrast
+  # coefficient named make.names(paste0(column, numerator)); the matching
+  # column is found by exact 0/1 value match against that indicator (the
+  # intercept is all-1 and never matches). Any failure here sets
+  # estimability_status "failed" and never changes the full-matrix response.
+  if (isTRUE(contrast$present)) {
+    contrast_raw_values <- as.character(columns[[contrast$column]])
+    indicator <- as.numeric(contrast_raw_values == contrast$numerator)
+    name_match <- make.names(paste0(contrast$column, contrast$numerator))
+    value_matches <- integer(0)
+    if (p > 0L) {
+      for (j in seq_len(p)) {
+        # design_matrix[, j] extracts column j; design_matrix[[j]] would be
+        # linear (element) indexing into the matrix, which is wrong here.
+        if (all(design_matrix[, j] == indicator)) {
+          value_matches <- c(value_matches, j)
+        }
+      }
+    }
+    if (length(value_matches) == 0L) {
+      estimability_status <- "failed"
+      estimability_error_code <- "CONTRAST_ESTIMABILITY_VECTOR_NOT_FOUND"
+      estimability_message <- paste0(
+        "no design-matrix column matched the numerator indicator vector, so ",
+        "the contrast vector could not be built; the full design matrix ",
+        "result is unaffected"
+      )
+    } else {
+      if (length(coefficients) >= value_matches[[1L]]) {
+        reported <- if (name_match %in% coefficients[value_matches]) {
+          name_match
+        } else {
+          coefficients[[value_matches[[1L]]]]
+        }
+      } else {
+        reported <- ""
+      }
+      c_vector <- numeric(p)
+      c_vector[[value_matches[[1L]]]] <- 1
+      contrast_rank <- as.integer(
+        qr(
+          rbind(design_matrix, c_vector),
+          LAPACK = FALSE,
+          tol = rank_tolerance
+        )$rank
+      )
+      estimable <- contrast_rank == rank
+      estimability_coefficient <- reported
+      estimability_status <- "ok"
+    }
+  }
+
   list(
     status = "ok",
     error_code = "",
@@ -1240,7 +1309,13 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
     reduced_rank = if (is.null(reduced_rank)) "" else as.character(reduced_rank),
     nested = nested,
     rank_difference = if (is.null(rank_difference)) "" else as.character(rank_difference),
-    reduced_coefficient_names = reduced_coefficients
+    reduced_coefficient_names = reduced_coefficients,
+    estimability_status = estimability_status,
+    estimability_error_code = estimability_error_code,
+    estimability_message = estimability_message,
+    estimable = if (is.null(estimable)) "" else if (estimable) "true" else "false",
+    contrast_rank = if (is.null(contrast_rank)) "" else as.character(contrast_rank),
+    estimability_coefficient = estimability_coefficient
   )
 }
 
@@ -1359,6 +1434,14 @@ main <- function() {
               rank_difference = built$rank_difference,
               reduced_coefficient_names_hex = encode_symbols(
                 built$reduced_coefficient_names
+              ),
+              estimability_status = built$estimability_status,
+              estimability_error_code = built$estimability_error_code,
+              estimability_message_hex = hex_encode(built$estimability_message),
+              estimable = built$estimable,
+              contrast_rank = built$contrast_rank,
+              estimability_coefficient_hex = hex_encode(
+                built$estimability_coefficient
               )
             ),
             base_fields

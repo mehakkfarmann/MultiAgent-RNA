@@ -480,6 +480,20 @@ _rule(
     ),
 )
 
+_rule(
+    "DESIGN-CONTRAST-002",
+    "Declared contrast vector is estimable under the design matrix",
+    "BLOCK",
+    "check_contrast_estimability",
+    "analysis configuration",
+    (
+        "the contrast vector c built from the design-matrix columns "
+        "lies in the row space of X: rank(rbind(X, c)) == rank(X) "
+        "under qr(LAPACK = FALSE, tol = 1e-7); a contrast that is "
+        "not estimable holds differential_expression"
+    ),
+)
+
 # Checks that cannot run in count-matrix v1 are documented, not hidden.
 _rule(
     "A2-021",
@@ -573,6 +587,7 @@ CODE_TO_RULE: dict[str, str] = {
     "CONTRAST_NUMERATOR_EQUALS_DENOMINATOR": "DESIGN-CONTRAST-001",
     "CONTRAST_LEVEL_UNKNOWN": "DESIGN-CONTRAST-001",
     "CONTRAST_NO_INTERCEPT_UNSUPPORTED": "DESIGN-CONTRAST-001",
+    "CONTRAST_NOT_ESTIMABLE": "DESIGN-CONTRAST-002",
 }
 
 
