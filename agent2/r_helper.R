@@ -576,6 +576,14 @@ parse_design_request <- function(req) {
     )
   }
 
+  # V13 Step 4b: optional reduced formula. The key is present only when the
+  # caller declared a reduced formula that passed the Step 4a AST restriction;
+  # it is never guessed, filled in or defaulted here.
+  reduced_formula_text <- ""
+  if (!is.null(req$reduced_formula_hex)) {
+    reduced_formula_text <- hex_decode(req$reduced_formula_hex)
+  }
+
   list(
     formula_text = formula_text,
     n_cols = n_cols,
@@ -584,7 +592,8 @@ parse_design_request <- function(req) {
     columns = columns,
     column_types = column_types,
     sample_ids = sample_ids,
-    contrast = contrast
+    contrast = contrast,
+    reduced_formula_text = reduced_formula_text
   )
 }
 
@@ -594,6 +603,55 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
   column_types <- parsed_request$column_types
   sample_ids <- parsed_request$sample_ids
   n_rows <- parsed_request$n_rows
+
+  # V13 Step 4b: reduced design matrix state. "not_requested" when no reduced
+  # formula was sent. The reduced computation never changes the full-matrix
+  # response: any reduced-side failure keeps status "ok" and is reported via
+  # reduced_status/reduced_error_code/reduced_message instead of rejecting or
+  # erroring the whole request.
+  reduced_formula_text <- parsed_request$reduced_formula_text
+  reduced_requested <- nzchar(reduced_formula_text)
+  reduced_status <- "not_requested"
+  reduced_error_code <- ""
+  reduced_message <- ""
+  reduced_symbols <- character(0)
+  reduced_p <- NULL
+  reduced_rank <- NULL
+  nested <- ""
+  rank_difference <- NULL
+  reduced_coefficients <- character(0)
+
+  if (reduced_requested) {
+    # The reduced formula goes through the same safe AST restriction and the
+    # same missing/placeholder/non-finite value checks as the full formula,
+    # by re-running validate_formula_request on a copy of the request whose
+    # formula field is the reduced formula. A failure here is a reduced-side
+    # failure only; the full request is never rejected because of it.
+    reduced_req <- req
+    reduced_req$formula_hex <- hex_encode(reduced_formula_text)
+    reduced_validation <- tryCatch(
+      validate_formula_request(reduced_req),
+      error = function(e) {
+        list(
+          status = "rejected",
+          error_code = "REDUCED_DESIGN_FAILED",
+          symbols = character(0),
+          message = conditionMessage(e)
+        )
+      }
+    )
+    if (identical(reduced_validation$status, "ok")) {
+      reduced_symbols <- reduced_validation$symbols
+    } else {
+      reduced_status <- "failed"
+      reduced_code <- reduced_validation$error_code
+      if (is.null(reduced_code) || !nzchar(reduced_code)) {
+        reduced_code <- "FORMULA_UNSAFE"
+      }
+      reduced_error_code <- reduced_code
+      reduced_message <- reduced_validation$message
+    }
+  }
 
   if (!("sample_id" %in% parsed_request$column_names)) {
     reject_formula(
@@ -781,7 +839,12 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
   symbol_types <- list()
   symbol_declarations <- list()
 
-  for (name in symbols) {
+  # V13 Step 4b: one column-construction code path shared by the full
+  # formula's symbols and any reduced-only symbols, so the reduced matrix is
+  # built with the same rows, order, types and reference levels as the full
+  # one. Rejections propagate unchanged for full symbols; the reduced-only
+  # loop below captures them as a reduced-side failure instead.
+  build_symbol_column <- function(name) {
     raw_values <- columns[[name]]
     declaration <- if (!is.null(column_types[[name]])) {
       column_types[[name]]
@@ -820,9 +883,13 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
           )
         )
       }
-      model_columns[[name]] <- converted
-      symbol_types[[name]] <- "numeric"
-      symbol_declarations[[name]] <- "declared_numeric"
+      list(
+        column = converted,
+        levels = NULL,
+        reference = "",
+        type = "numeric",
+        declaration = "declared_numeric"
+      )
     } else if (identical(declaration, "factor")) {
       values <- as.character(raw_values)
       levels <- sort(unique(values), method = "radix")
@@ -838,11 +905,13 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
         )
         reference_level <- contrast_reference_level
       }
-      model_columns[[name]] <- factor(values, levels = levels)
-      factor_levels[[name]] <- levels
-      reference_levels[[name]] <- reference_level
-      symbol_types[[name]] <- "factor"
-      symbol_declarations[[name]] <- "declared_factor"
+      list(
+        column = factor(values, levels = levels),
+        levels = levels,
+        reference = reference_level,
+        type = "factor",
+        declaration = "declared_factor"
+      )
     } else {
       converted <- suppressWarnings(as.numeric(raw_values))
       numeric_looking <- length(raw_values) > 0L && all(!is.na(converted))
@@ -924,11 +993,62 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
         )
         reference_level <- contrast_reference_level
       }
-      model_columns[[name]] <- factor(values, levels = levels)
-      factor_levels[[name]] <- levels
-      reference_levels[[name]] <- reference_level
-      symbol_types[[name]] <- "factor"
-      symbol_declarations[[name]] <- "default_text_factor"
+      list(
+        column = factor(values, levels = levels),
+        levels = levels,
+        reference = reference_level,
+        type = "factor",
+        declaration = "default_text_factor"
+      )
+    }
+  }
+
+  for (name in symbols) {
+    built <- build_symbol_column(name)
+    model_columns[[name]] <- built$column
+    if (!is.null(built$levels)) {
+      factor_levels[[name]] <- built$levels
+      reference_levels[[name]] <- built$reference
+    }
+    symbol_types[[name]] <- built$type
+    symbol_declarations[[name]] <- built$declaration
+  }
+
+  # V13 Step 4b: reduced-only symbols get the identical column construction;
+  # a failure here is a reduced-side failure (the full matrix is unaffected
+  # and is still reported). Reduced-only symbols are deliberately NOT added
+  # to factor_levels/reference_levels/symbol_types/symbol_declarations,
+  # which describe the full model.
+  if (reduced_requested && identical(reduced_status, "not_requested")) {
+    for (name in setdiff(reduced_symbols, symbols)) {
+      built_ok <- tryCatch(
+        {
+          list(ok = TRUE, built = build_symbol_column(name))
+        },
+        formula_rejection = function(e) {
+          list(ok = FALSE, code = e$code, message = conditionMessage(e))
+        },
+        error = function(e) {
+          list(
+            ok = FALSE,
+            code = "REDUCED_DESIGN_FAILED",
+            message = conditionMessage(e)
+          )
+        }
+      )
+      if (!isTRUE(built_ok$ok)) {
+        reduced_status <- "failed"
+        reduced_error_code <- built_ok$code
+        reduced_message <- paste0(
+          "Reduced formula column '",
+          name,
+          "' could not be built with the same rules as the full design ",
+          "matrix: ",
+          built_ok$message
+        )
+        break
+      }
+      model_columns[[name]] <- built_ok$built$column
     }
   }
 
@@ -997,6 +1117,96 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
     colnames(design_matrix)
   }
 
+  # V13 Step 4b: reduced design matrix, rank and nested check. The reduced
+  # matrix uses the same rows, order, column types and reference levels as
+  # the full matrix (shared build_symbol_column above), the same contrasts
+  # option set above, and the same QR method and tolerance (1e-7) as the
+  # full rank computation. Any failure here sets reduced_status "failed"
+  # and never changes the full-matrix response above.
+  if (reduced_requested && identical(reduced_status, "not_requested")) {
+    model_data_reduced <- data.frame(row.names = seq_len(n_rows))
+    for (name in reduced_symbols) {
+      model_data_reduced[[name]] <- model_columns[[name]]
+    }
+    parsed_reduced <- tryCatch(
+      parse(text = reduced_formula_text, keep.source = FALSE),
+      error = function(e) NULL
+    )
+    reduced_formula_object <- NULL
+    if (!is.null(parsed_reduced)) {
+      reduced_formula_object <- parsed_reduced[[1L]]
+      class(reduced_formula_object) <- "formula"
+      attr(reduced_formula_object, ".Environment") <- baseenv()
+    }
+    reduced_matrix <- if (is.null(reduced_formula_object)) {
+      NULL
+    } else {
+      tryCatch(
+        model.matrix(
+          reduced_formula_object,
+          data = model_data_reduced,
+          na.action = na.fail
+        ),
+        error = function(e) NULL
+      )
+    }
+    if (
+      is.null(reduced_matrix) || !is.matrix(reduced_matrix) ||
+        nrow(reduced_matrix) != n_rows
+    ) {
+      reduced_status <- "failed"
+      reduced_error_code <- "REDUCED_DESIGN_FAILED"
+      reduced_message <- paste0(
+        "model.matrix() for the reduced formula could not be built (parse ",
+        "or matrix construction failed, or an unexpected shape was ",
+        "returned); the full design matrix result is unaffected"
+      )
+    } else if (!all(is.finite(reduced_matrix))) {
+      reduced_status <- "failed"
+      reduced_error_code <- "REDUCED_DESIGN_FAILED"
+      reduced_message <- paste0(
+        "Reduced design matrix contains non-finite entries after ",
+        "model.matrix(); the full design matrix result is unaffected"
+      )
+    } else {
+      reduced_p <- ncol(reduced_matrix)
+      reduced_coefficients <- if (is.null(colnames(reduced_matrix))) {
+        character(0)
+      } else {
+        colnames(reduced_matrix)
+      }
+      if (reduced_p == 0L) {
+        # Edge case: a reduced model with no design columns gives a
+        # zero-column matrix whose column space is {0}, which is nested in
+        # any full model's column space by definition. The literal cbind
+        # criterion below is degenerate for zero columns, so this special
+        # case records nested "true" directly. Arbitrary edge-case handling;
+        # needs review.
+        reduced_rank <- 0L
+        nested <- "true"
+      } else {
+        reduced_rank <- as.integer(
+          qr(reduced_matrix, LAPACK = FALSE, tol = rank_tolerance)$rank
+        )
+        # Task-specified nested criterion: rank(cbind(X_full, X_reduced)) ==
+        # rank(X_full) under the same QR method and tolerance (1e-7) used
+        # for the full rank above.
+        combined_rank <- as.integer(
+          qr(
+            cbind(design_matrix, reduced_matrix),
+            LAPACK = FALSE,
+            tol = rank_tolerance
+          )$rank
+        )
+        nested <- if (combined_rank == rank) "true" else "false"
+      }
+      # May be negative when the reduced model spans directions the full
+      # model does not; that is a recorded value, not an error.
+      rank_difference <- rank - reduced_rank
+      reduced_status <- "ok"
+    }
+  }
+
   list(
     status = "ok",
     error_code = "",
@@ -1022,7 +1232,15 @@ build_design_matrix_core <- function(req, symbols, interaction_symbols = charact
     unstable_rank = unstable_rank,
     qr_method = "qr(X, LAPACK=FALSE, tol=1e-7)",
     scaling = "none; columns used as supplied, no centering or standardization",
-    units = "unitless design-matrix coding derived from declared metadata columns"
+    units = "unitless design-matrix coding derived from declared metadata columns",
+    reduced_status = reduced_status,
+    reduced_error_code = reduced_error_code,
+    reduced_message = reduced_message,
+    reduced_p = if (is.null(reduced_p)) "" else as.character(reduced_p),
+    reduced_rank = if (is.null(reduced_rank)) "" else as.character(reduced_rank),
+    nested = nested,
+    rank_difference = if (is.null(rank_difference)) "" else as.character(rank_difference),
+    reduced_coefficient_names = reduced_coefficients
   )
 }
 
@@ -1131,7 +1349,17 @@ main <- function() {
               unstable_rank = if (isTRUE(built$unstable_rank)) "true" else "false",
               qr_method_hex = hex_encode(built$qr_method),
               scaling_hex = hex_encode(built$scaling),
-              units_hex = hex_encode(built$units)
+              units_hex = hex_encode(built$units),
+              reduced_status = built$reduced_status,
+              reduced_error_code = built$reduced_error_code,
+              reduced_message_hex = hex_encode(built$reduced_message),
+              reduced_p = built$reduced_p,
+              reduced_rank = built$reduced_rank,
+              nested = built$nested,
+              rank_difference = built$rank_difference,
+              reduced_coefficient_names_hex = encode_symbols(
+                built$reduced_coefficient_names
+              )
             ),
             base_fields
           )

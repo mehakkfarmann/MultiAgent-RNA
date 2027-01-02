@@ -1,10 +1,11 @@
-"""R/DESeq2 discovery and the V13 Step 1a formula-safety bridge.
+"""R/DESeq2 discovery and the V13 formula-safety bridge.
 
 Formula parsing and AST restriction happen only inside ``r_helper.R``. Python
 sends request data as hexadecimal fields in a temporary text file and invokes
 Rscript with an argument list (never a shell string). No Python fallback parses
-or evaluates formulas, and no rank/contrast/nested-model computation is present
-in this step.
+or evaluates formulas. Rank, contrast and the V13 Step 4b reduced-model nested
+check are computed inside ``r_helper.R`` only; Python decodes those results and
+never recomputes them.
 """
 
 from __future__ import annotations
@@ -101,6 +102,19 @@ class DesignMatrixResult:
     qr_method: str = ""
     scaling: str = ""
     units: str = ""
+    # V13 Step 4b: reduced design matrix results. reduced_status is one of
+    # "not_requested", "ok" or "failed". When the reduced side failed, the
+    # full-matrix fields above are unaffected; reduced_p/reduced_rank/nested/
+    # rank_difference stay None and reduced_error_code/reduced_message carry
+    # the reason. nested is None unless the reduced computation succeeded.
+    reduced_status: str = "not_requested"
+    reduced_error_code: str = ""
+    reduced_message: str = ""
+    reduced_p: int | None = None
+    reduced_rank: int | None = None
+    nested: bool | None = None
+    rank_difference: int | None = None
+    reduced_coefficient_names: tuple[str, ...] = ()
 
 
 def _encode_hex(value: str) -> str:
@@ -484,6 +498,7 @@ def build_design_matrix(
     column_types: Mapping[str, str] | None = None,
     contrast: Mapping[str, str] | None = None,
     sample_ids: Iterable[str] | None = None,
+    reduced_formula: str | None = None,
     timeout: float | None = None,
 ) -> DesignMatrixResult:
     """Ask the R helper to build model.matrix() and compute QR rank/residual df."""
@@ -550,6 +565,12 @@ def build_design_matrix(
         fields["contrast_denominator_hex"] = _encode_hex(
             str(contrast.get("denominator", ""))
         )
+    if reduced_formula is not None:
+        # V13 Step 4b: the reduced formula is forwarded only when the caller
+        # already validated it in Step 4a. It is never guessed, filled in or
+        # defaulted here; when None, the request carries no reduced-formula
+        # key at all and the R helper reports reduced_status "not_requested".
+        fields["reduced_formula_hex"] = _encode_hex(reduced_formula)
 
     response, error = invoke_helper(
         discovery.rscript_path, fields, timeout=timeout
@@ -620,6 +641,44 @@ def build_design_matrix(
                 _decode_hex(response.get("contrast_reference_level_hex"))
                 or None
             )
+
+        # V13 Step 4b: reduced design matrix results. Lenient parsing so a
+        # missing/empty reduced value never breaks a previously working
+        # full-matrix response; an unexpected reduced_status is a protocol
+        # error (ValueError -> R_HELPER_RESPONSE_INVALID).
+        reduced_status = response.get("reduced_status", "not_requested")
+        if reduced_status not in ("not_requested", "ok", "failed"):
+            raise ValueError(
+                "unexpected reduced_status response field: "
+                f"{reduced_status!r}"
+            )
+
+        def _optional_int_field(key: str) -> int | None:
+            raw = response.get(key)
+            if raw is None or raw == "":
+                return None
+            return int(raw)
+
+        reduced_p: int | None = None
+        reduced_rank: int | None = None
+        nested: bool | None = None
+        rank_difference: int | None = None
+        if reduced_status == "ok":
+            reduced_p = _optional_int_field("reduced_p")
+            reduced_rank = _optional_int_field("reduced_rank")
+            rank_difference = _optional_int_field("rank_difference")
+            raw_nested = response.get("nested", "")
+            if raw_nested not in ("true", "false"):
+                raise ValueError(
+                    "unexpected nested response field: "
+                    f"{raw_nested!r} for reduced_status 'ok'"
+                )
+            nested = raw_nested == "true"
+            if reduced_p is None or reduced_rank is None or rank_difference is None:
+                raise ValueError(
+                    "reduced_status 'ok' requires reduced_p, reduced_rank "
+                    "and rank_difference integer fields"
+                )
         return DesignMatrixResult(
             status="ok",
             error_code=None,
@@ -655,6 +714,18 @@ def build_design_matrix(
             qr_method=_decode_hex(response.get("qr_method_hex")),
             scaling=_decode_hex(response.get("scaling_hex")),
             units=_decode_hex(response.get("units_hex")),
+            reduced_status=reduced_status,
+            reduced_error_code=response.get("reduced_error_code", ""),
+            reduced_message=_decode_hex(
+                response.get("reduced_message_hex")
+            ),
+            reduced_p=reduced_p,
+            reduced_rank=reduced_rank,
+            nested=nested,
+            rank_difference=rank_difference,
+            reduced_coefficient_names=_decode_hex_list(
+                response.get("reduced_coefficient_names_hex")
+            ),
         )
     except (TypeError, ValueError) as exc:
         return DesignMatrixResult(

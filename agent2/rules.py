@@ -449,6 +449,21 @@ _rule(
         "positive"
     ),
 )
+_rule(
+    "DESIGN-MODEL-005",
+    "Reduced formula forms a valid nested likelihood-ratio comparison",
+    "BLOCK",
+    "check_reduced_lrt",
+    "analysis configuration",
+    (
+        "a declared reduced formula is built on the same metadata rows as the "
+        "full model, its column space lies inside the full column space "
+        "(rank(cbind(X_full, X_reduced)) == rank(X_full)), its QR rank is "
+        "not below its column count, the full-minus-reduced rank difference "
+        "is positive so a joint null hypothesis remains to test, and the "
+        "reduced model keeps an intercept in version 1"
+    ),
+)
 
 _rule(
     "DESIGN-CONTRAST-001",
@@ -546,6 +561,10 @@ CODE_TO_RULE: dict[str, str] = {
     "DESIGN_MATRIX_RANK_DEFICIENT": "DESIGN-MODEL-004",
     "DESIGN_MATRIX_NO_RESIDUAL_DF": "DESIGN-MODEL-004",
     "DESIGN_MATRIX_RANK_UNSTABLE": "DESIGN-MODEL-004",
+    "REDUCED_NOT_NESTED": "DESIGN-MODEL-005",
+    "REDUCED_SAME_MODEL": "DESIGN-MODEL-005",
+    "REDUCED_RANK_DEFICIENT": "DESIGN-MODEL-005",
+    "REDUCED_NO_INTERCEPT_UNSUPPORTED": "DESIGN-MODEL-005",
     "CONTRAST_MISSING": "DESIGN-CONTRAST-001",
     "CONTRAST_COLUMN_UNKNOWN": "DESIGN-CONTRAST-001",
     "CONTRAST_COLUMN_NOT_IN_FORMULA": "DESIGN-CONTRAST-001",

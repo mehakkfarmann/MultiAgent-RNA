@@ -639,6 +639,10 @@ def _run(
         formula_first_issue = len(result.issues)
         formula_state = "ok"
         validation: r_bridge.FormulaValidation | None = None
+        # V13 Step 4b: True only when the declared reduced formula passed the
+        # Step 4a AST restriction; the reduced formula is forwarded to the
+        # design-matrix build only when this flag is set. Never guessed.
+        reduced_formula_valid = False
         if not discovery.available:
             formula_state = "unavailable"
             result.not_performed(
@@ -695,18 +699,21 @@ def _run(
                 if config.reduced_formula is not None:
                     # V13 Step 4a: the declared reduced formula goes through
                     # the same R safe AST restriction as the design formula.
-                    # Nesting, rank and LRT checks are not implemented yet.
+                    # Step 4b builds the reduced design matrix and records
+                    # nested/rank results; the Hold rules are Step 4c.
                     reduced_validation = r_bridge.validate_formula(
                         config.reduced_formula,
                         md,
                         discovery,
                     )
                     if reduced_validation.status == "ok":
+                        reduced_formula_valid = True
                         observed = (
                             f"{observed} Reduced formula "
                             f"'{config.reduced_formula}' passed the R AST "
                             f"restriction before evaluation; nesting, rank "
-                            f"and LRT checks are not implemented yet."
+                            f"and LRT checks are assessed from the reduced "
+                            f"design matrix built in this run."
                         )
                     elif reduced_validation.status == "rejected":
                         result.add(
@@ -964,6 +971,14 @@ def _run(
                 column_types=config.column_types,
                 contrast=contrast_to_apply,
                 sample_ids=matrix_sample_ids(counts),
+                # V13 Step 4b: forward the reduced formula only when the
+                # Step 4a AST restriction accepted it; otherwise the request
+                # carries no reduced-formula key at all.
+                reduced_formula=(
+                    config.reduced_formula
+                    if reduced_formula_valid
+                    else None
+                ),
             )
             if matrix_result.status == "ok":
                 design_matrix_record = {
@@ -1019,6 +1034,36 @@ def _run(
                     "scaling": matrix_result.scaling,
                     "units": matrix_result.units,
                 }
+                if matrix_result.reduced_status != "not_requested":
+                    # V13 Step 4b: reduced design matrix results, recorded
+                    # only when a reduced formula was actually sent. On the
+                    # failed path the numeric fields are None (audit JSON
+                    # null) and reduced_error_code/reduced_message carry the
+                    # reason. Hold rules for non-nested models are Step 4c.
+                    design_matrix_record.update(
+                        {
+                            "reduced_status": matrix_result.reduced_status,
+                            "reduced_p": matrix_result.reduced_p,
+                            "reduced_rank": matrix_result.reduced_rank,
+                            "nested": matrix_result.nested,
+                            "rank_difference": matrix_result.rank_difference,
+                            "reduced_coefficient_names": list(
+                                matrix_result.reduced_coefficient_names
+                            ),
+                            "reduced_error_code": (
+                                matrix_result.reduced_error_code or None
+                            ),
+                            "reduced_message": (
+                                matrix_result.reduced_message or None
+                            ),
+                            "nested_criterion": (
+                                "nested means rank(cbind(X_full, X_reduced)) "
+                                "== rank(X_full) under qr(X, LAPACK=FALSE, "
+                                f"tol={matrix_result.rank_tolerance}); "
+                                "rank_difference = rank - rank_reduced"
+                            ),
+                        }
+                    )
                 n = matrix_result.n
                 p = matrix_result.p
                 rank = matrix_result.rank
@@ -1097,6 +1142,160 @@ def _run(
                         f"rank={rank}, residual_df={residual_df}."
                     ),
                 )
+                # V13 Step 4c: hold rules for the reduced formula. These run
+                # only when the reduced design matrix was actually built
+                # (reduced_status "ok"); on the failed path differential_
+                # expression is held through the DESIGN-MODEL-003
+                # unassessed prerequisite and no DESIGN-MODEL-005 check is
+                # recorded. Check order follows spec T26: its bad case
+                # (full "~ condition" versus reduced "~ batch") is not
+                # nested and has rank difference 0 at the same time, so the
+                # not-nested condition is checked first and the same-model
+                # condition additionally requires nested to be true. The
+                # validator only holds; it never changes, replaces or
+                # derives a formula.
+                if matrix_result.reduced_status == "ok":
+                    reduced_first_issue = len(result.issues)
+                    reduced_observed = (
+                        f"R model.matrix() and QR rank: full p={p}, "
+                        f"rank={rank}; reduced p={matrix_result.reduced_p}, "
+                        f"rank={matrix_result.reduced_rank}; "
+                        f"nested={matrix_result.nested}; "
+                        f"rank_difference={matrix_result.rank_difference}."
+                    )
+                    if matrix_result.nested is False:
+                        result.add(
+                            "blocking",
+                            "REDUCED_NOT_NESTED",
+                            (
+                                f"The reduced formula "
+                                f"'{config.reduced_formula}' is not nested "
+                                f"in the full formula "
+                                f"'{config.design_formula}': "
+                                f"rank(cbind(X_full, X_reduced)) is below "
+                                f"rank(X_full) (full p={p}, rank={rank}; "
+                                f"reduced p={matrix_result.reduced_p}, "
+                                f"rank={matrix_result.reduced_rank}); the "
+                                f"reduced column space is not contained in "
+                                f"the full column space, so the nested "
+                                f"likelihood-ratio comparison is not valid."
+                            ),
+                            (
+                                "Declare a reduced formula whose column "
+                                "space lies inside the full model (for "
+                                "example a subset of its terms) and re-run; "
+                                "the validator never changes, replaces or "
+                                "derives a formula."
+                            ),
+                            affected="analysis configuration",
+                            observed=reduced_observed,
+                        )
+                    if (
+                        matrix_result.nested is True
+                        and matrix_result.rank_difference == 0
+                    ):
+                        result.add(
+                            "blocking",
+                            "REDUCED_SAME_MODEL",
+                            (
+                                f"The reduced formula "
+                                f"'{config.reduced_formula}' is the same "
+                                f"model as the full formula "
+                                f"'{config.design_formula}': the "
+                                f"full-minus-reduced rank difference is 0 "
+                                f"(full p={p}, rank={rank}; reduced "
+                                f"p={matrix_result.reduced_p}, "
+                                f"rank={matrix_result.reduced_rank}), so no "
+                                f"joint null hypothesis remains for the "
+                                f"likelihood-ratio test to reject."
+                            ),
+                            (
+                                "Declare a reduced formula that drops at "
+                                "least one estimable effect from the full "
+                                "model, or drop the reduced formula after "
+                                "review; the validator never changes, "
+                                "replaces or derives a formula."
+                            ),
+                            affected="analysis configuration",
+                            observed=reduced_observed,
+                        )
+                    if (
+                        matrix_result.reduced_rank is not None
+                        and matrix_result.reduced_p is not None
+                        and matrix_result.reduced_rank
+                        < matrix_result.reduced_p
+                    ):
+                        result.add(
+                            "blocking",
+                            "REDUCED_RANK_DEFICIENT",
+                            _format_items(
+                                (
+                                    f"The reduced design matrix for the "
+                                    f"reduced formula "
+                                    f"'{config.reduced_formula}' is rank "
+                                    f"deficient: "
+                                    f"rank={matrix_result.reduced_rank} < "
+                                    f"p={matrix_result.reduced_p} columns; "
+                                    f"the package full-rank requirement for "
+                                    f"the reduced fit is not met, so the "
+                                    f"likelihood-ratio comparison cannot "
+                                    f"be evaluated"
+                                ),
+                                matrix_result.reduced_coefficient_names,
+                            )
+                            + ".",
+                            (
+                                "Drop redundant or confounded terms from "
+                                "the reduced formula after review, or add "
+                                "independent observations; the validator "
+                                "never changes the formula or data."
+                            ),
+                            affected="analysis configuration",
+                            observed=reduced_observed,
+                        )
+                    if (
+                        "(Intercept)"
+                        not in matrix_result.reduced_coefficient_names
+                    ):
+                        reduced_coefficient_text = _preview_list(
+                            matrix_result.reduced_coefficient_names
+                        )
+                        result.add(
+                            "blocking",
+                            "REDUCED_NO_INTERCEPT_UNSUPPORTED",
+                            (
+                                f"The reduced formula "
+                                f"'{config.reduced_formula}' drops the "
+                                f"intercept (0 or -1), so the reduced "
+                                f"design matrix has no '(Intercept)' "
+                                f"column; observed reduced coefficients: ["
+                                f"{reduced_coefficient_text}]. Version 1 "
+                                f"does not support a no-intercept reduced "
+                                f"model in a nested likelihood-ratio test. "
+                                f"Write the reduced formula without 0 or -1 "
+                                f"so the intercept is kept; the validator "
+                                f"never changes the formula."
+                            ),
+                            (
+                                "Declare a reduced formula that keeps the "
+                                "intercept, or hold this comparison; the "
+                                "validator never changes, replaces or "
+                                "derives a formula."
+                            ),
+                            affected="analysis configuration",
+                            observed=(
+                                f"reduced formula "
+                                f"'{config.reduced_formula}' produced "
+                                f"coefficients [{reduced_coefficient_text}]; "
+                                f"no '(Intercept)' column"
+                            ),
+                        )
+                    result.record_check(
+                        "DESIGN-MODEL-005",
+                        reduced_first_issue,
+                        affected="analysis configuration",
+                        observed=reduced_observed,
+                    )
             elif matrix_result.status == "rejected":
                 code = matrix_result.error_code or "DESIGN_MATRIX_FAILED"
                 if code.startswith("CONTRAST_"):
@@ -1349,14 +1548,77 @@ def _run(
                         status="UNVERIFIED",
                     )
 
+        # V13 Step 4b: the nested LRT check stays NOT_PERFORMED, but when a
+        # reduced formula was declared the reason records the computed rank
+        # comparison (or the calculation failure/timeout). DESIGN-MODEL-003
+        # NOT_PERFORMED is an unassessed prerequisite, so decisions.py holds
+        # differential_expression automatically; no new hold rule is added
+        # here (hold rules are Step 4c).
+        if (
+            reduced_formula_valid
+            and matrix_result is not None
+            and matrix_result.status == "ok"
+        ):
+            if matrix_result.reduced_status == "ok":
+                model_003_reason = (
+                    "V13 is not cleared: Step 2 checked design-matrix "
+                    "dimensions, rank and residual df, Step 3a checked "
+                    "explicit contrast direction and reference-level "
+                    "assignment, and Step 4b built the reduced design matrix "
+                    f"(rank_full={matrix_result.rank}, "
+                    f"rank_reduced={matrix_result.reduced_rank}, "
+                    f"nested={'yes' if matrix_result.nested else 'no'}, "
+                    f"rank_difference={matrix_result.rank_difference}); "
+                    "contrast estimability and nested LRT checks are not "
+                    "implemented."
+                )
+            elif matrix_result.reduced_status == "failed":
+                model_003_reason = (
+                    "V13 is not cleared: the Step 4b reduced design matrix "
+                    "calculation failed "
+                    f"({matrix_result.reduced_error_code or 'REDUCED_DESIGN_FAILED'}"
+                    f": {matrix_result.reduced_message}); contrast "
+                    "estimability and nested LRT checks are NOT_PERFORMED "
+                    "and differential_expression is held while this "
+                    "prerequisite is unassessed."
+                )
+            else:
+                model_003_reason = (
+                    "V13 is not cleared: the reduced formula was validated "
+                    "but the R helper reported reduced_status "
+                    f"'{matrix_result.reduced_status}'; contrast estimability "
+                    "and nested LRT checks are NOT_PERFORMED and "
+                    "differential_expression is held while this prerequisite "
+                    "is unassessed."
+                )
+        elif (
+            reduced_formula_valid
+            and matrix_result is not None
+            and matrix_result.status != "ok"
+        ):
+            # The whole design-matrix build failed (helper failure or
+            # timeout) while a reduced formula was declared: NOT_PERFORMED
+            # with the failure reason, differential_expression held.
+            model_003_reason = (
+                "V13 is not cleared: the design matrix build did not succeed "
+                f"({matrix_result.error_code or 'HELPER_FAILURE'}: "
+                f"{matrix_result.message}), so the Step 4b reduced model "
+                "comparison is NOT_PERFORMED; contrast estimability and "
+                "nested LRT checks are not implemented and "
+                "differential_expression is held while this prerequisite is "
+                "unassessed."
+            )
+        else:
+            model_003_reason = (
+                "V13 is not cleared: Step 2 checked design-matrix "
+                "dimensions, rank and residual df, and Step 3a checked "
+                "explicit contrast direction and reference-level assignment "
+                "only; contrast estimability and nested LRT checks are not "
+                "implemented."
+            )
         result.not_performed(
             "DESIGN-MODEL-003",
-            (
-                "V13 is not cleared: Step 2 checked design-matrix dimensions, "
-                "rank and residual df, and Step 3a checked explicit contrast "
-                "direction and reference-level assignment only; contrast "
-                "estimability and nested LRT checks are not implemented."
-            ),
+            model_003_reason,
             affected="analysis configuration",
             status="UNVERIFIED",
         )

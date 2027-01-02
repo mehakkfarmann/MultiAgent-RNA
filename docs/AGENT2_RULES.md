@@ -885,3 +885,129 @@ CLI path and YAML, and the prepared-config-plus-options conflict. Fixtures
 reuse `data/v13_step3a_contrast_fixtures/two_groups` read-only; no new
 fixture data was created. Nesting, rank and LRT behavior remains not
 implemented and is not tested here.
+
+## 17. V13 Step 4b — reduced design matrix and nested/rank audit keys (2027-01-01)
+
+The fixed R helper builds the reduced design matrix from the same metadata
+rows, in the same row order, with the same variable types and reference
+levels as the full matrix, and never changes a formula
+(`agent2/r_helper.R`; rank via `qr(..., LAPACK = FALSE, tol = 1e-7)`,
+`rank_tolerance` at `agent2/r_helper.R:1093`, reduced-side QR at
+`agent2/r_helper.R:1189,1198`). No DESeq2 fit is performed and no hold rule
+fires in this step; `DESIGN-MODEL-003` stays `NOT_PERFORMED`.
+
+### 17.1 Audit keys
+
+The `design_matrix` block of `audit.json` records reduced keys whenever a
+reduced formula was declared (gated on `reduced_status != "not_requested"`,
+`agent2/cli.py:1037-1066`):
+
+| Key | Meaning |
+|---|---|
+| `reduced_status` | `not_requested` / `ok` / `failed` (`agent2/r_bridge.py` contract) |
+| `reduced_p` | column count of the reduced design matrix (required int when `ok`) |
+| `reduced_rank` | QR rank of the reduced matrix (required int when `ok`) |
+| `nested` | `rank(cbind(X_full, X_reduced)) == rank(X_full)` as true/false (required bool when `ok`) |
+| `rank_difference` | `rank(full) − rank(reduced)`; may be 0 or negative — a recorded value, not an error |
+| `reduced_coefficient_names` | column names of the reduced design matrix |
+| `reduced_error_code` / `reduced_message` | on `failed`: `REDUCED_DESIGN_FAILED` and the R message |
+| `nested_criterion` | text of the criterion: `rank(cbind(X_full, X_reduced)) == rank(X_full)` and `rank_difference = rank − rank_reduced` |
+
+A rank-deficient reduced matrix does not fail the reduced side:
+`reduced_status` stays `ok` with `reduced_rank < reduced_p` (this is the
+input `REDUCED_RANK_DEFICIENT` checks in Step 4c). Reduced-side failures
+produce `reduced_status = "failed"` plus `REDUCED_DESIGN_FAILED`; the
+timeout path keeps the existing full-matrix `NOT_PERFORMED` behavior.
+`r_bridge` treats missing or wrongly typed fields on the `ok` path as a
+protocol error.
+
+### 17.2 Tests
+
+`tests/test_v13_step4b_nested_rank.py` (7 test functions): nested
+comparison recorded (`:163`), not-nested recorded with `rank_difference`
+`-1` (`:208`), same model recorded with difference 0 (`:248`), helper
+reduced-failure path holds via unmet prerequisite (`:283`), helper timeout
+path (`:342`), Step 4a validation-error path never sends the reduced
+formula (`:380`), direct `r_bridge.build_design_matrix` returns the reduced
+fields (`:425`). Fixtures reuse
+`data/v13_step3a_contrast_fixtures/two_groups` read-only; no new fixture
+data was created.
+
+## 18. V13 Step 4c — hold rules for the reduced formula (2027-01-01)
+
+Four blocking codes, each with its own code, all mapped to the new rule
+`DESIGN-MODEL-005` "Reduced formula forms a valid nested likelihood-ratio
+comparison" (`agent2/rules.py:453-467`; `CODE_TO_RULE` entries at
+`agent2/rules.py:564-567`). The rule is in `ANALYSIS_ONLY_RULES`
+(`agent2/decisions.py:93`), so its findings hold `differential_expression`
+only. Severity mapping: `blocking` → `Critical error` with a "Spec 11"
+reason (`agent2/decisions.py:545-585`; `docs/qa/SEVERITY_MAPPING.md`).
+
+| Code | Fires when | Order |
+|---|---|---|
+| `REDUCED_NOT_NESTED` | `nested` is `False`: `rank(cbind(X_full, X_reduced)) < rank(X_full)` | first (`agent2/cli.py:1169`) |
+| `REDUCED_SAME_MODEL` | `nested` is `True` and `rank_difference == 0` (`agent2/cli.py:1193-1196`) | second (`agent2/cli.py:1199`) |
+| `REDUCED_RANK_DEFICIENT` | `reduced_rank < reduced_p` (`agent2/cli.py:1230`) | third |
+| `REDUCED_NO_INTERCEPT_UNSUPPORTED` | `(Intercept)` not in `reduced_coefficient_names`; the reduced formula uses `0` or `-1` and version 1 does not support a no-intercept reduced model | fourth (`agent2/cli.py:1265`) |
+
+The four are independent `if` statements; a single declaration can trigger
+several codes, but the same-model check is gated on `nested is True`, so the
+not-nested case (which can also have `rank_difference == 0`) fires only
+`REDUCED_NOT_NESTED`. `DESIGN-MODEL-005` is recorded once per run
+(`agent2/cli.py:1294`): PASS when no Step 4c finding fired, `BLOCK`
+otherwise. The spec basis for the contract is section 8.2 of
+`docs/spec/final_report.md` (nested via `rank(cbind(X_full, X_reduced)) ==
+rank(X_full)`, positive full-minus-reduced rank difference, package
+full-rank requirement for both fits).
+
+Gating and unusable input:
+
+- The block runs only when the full matrix status is `ok` and
+  `reduced_status == "ok"` (`agent2/cli.py:1157`).
+- `reduced_status = "failed"`: `DESIGN-MODEL-005` is absent from
+  `audit.json` `checks` entirely — a check with no usable input never
+  reports PASS. The hold comes from the unmet `DESIGN-MODEL-003`
+  prerequisite.
+- `DESIGN-MODEL-003` stays `NOT_PERFORMED` throughout; Step 4c adds no new
+  `NOT_PERFORMED` entry.
+
+Full-matrix rank deficiency is not a Step 4c code: it is already held by
+the existing `DESIGN_MATRIX_RANK_DEFICIENT` under `DESIGN-MODEL-004`
+(blocking, `Critical error`). Step 4c covers the reduced side only; when the
+full side is rank deficient and the reduced side is clean,
+`DESIGN-MODEL-005` passes and `DESIGN-MODEL-004` blocks.
+
+The validator never changes, replaces, substitutes or derives a formula;
+suggestions tell the user to re-declare a valid reduced formula or hold the
+comparison.
+
+### 18.1 Fixtures
+
+`scripts/generate_v13_step4c_fixtures.py` →
+`data/v13_step4c_hold_fixtures/rank_deficient_pair`: 6 samples (D1–D3 drug,
+V1–V3 vehicle), `dose` varies 1–3, `score` is constant 7, both declared
+numeric via `--column-type`. Full `~ condition + batch + dose` is p=4,
+rank=4, residual df=2; reduced `~ condition + batch + score` is p=4,
+rank=3 (`score` = 7 × intercept) → `REDUCED_RANK_DEFICIENT` only. Swapped:
+full `~ condition + batch + score` is rank=3 →
+`DESIGN_MATRIX_RANK_DEFICIENT`; reduced `~ condition` is clean and nested,
+difference 1 → no Step 4c finding. `data/v13_step3a_contrast_fixtures/two_groups`
+is reused read-only for the spec T26 cases.
+
+### 18.2 Tests
+
+`tests/test_v13_step4c_hold_rules.py` (8 test functions): T26 good nested
+`~ batch + condition` vs `~ batch` passes `DESIGN-MODEL-005` (`:200`), T26
+bad not-nested `~ condition` vs `~ batch` held with
+`REDUCED_NOT_NESTED` (`:227`), same-model `~ condition + batch` vs
+`~ batch + condition` held with `REDUCED_SAME_MODEL` (`:266`), reduced
+rank-deficient matrix held with `REDUCED_RANK_DEFICIENT` (`:301`), full
+rank-deficient held by `DESIGN-MODEL-004` and not by Step 4c (`:345`),
+no-intercept reduced `~ 0 + condition` held with
+`REDUCED_NO_INTERCEPT_UNSUPPORTED` (`:386`), static mapping of the four
+codes to `DESIGN-MODEL-005` and `Critical error` (`:430`), reduced-failure
+path records no `DESIGN-MODEL-005` check (`:457`). Mutation check: breaking
+the same-model gate (`rank_difference == 0` → `== -1` at
+`agent2/cli.py:1195`) makes
+`test_same_model_reduced_formula_is_held` fail; restoring from the `.bak`
+copy confirmed by SHA-256 makes it pass again. No old test was edited.

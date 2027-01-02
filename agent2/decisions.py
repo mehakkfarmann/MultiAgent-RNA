@@ -90,6 +90,7 @@ ANALYSIS_ONLY_RULES = frozenset(
         "DESIGN-MODEL-002",  # R formula restriction / bridge
         "DESIGN-MODEL-003",  # V13 remaining model-matrix/contrast work
         "DESIGN-MODEL-004",  # R design-matrix dimensions, rank and residual df
+        "DESIGN-MODEL-005",  # nested LRT reduced-formula hold rules
         "DESIGN-CONTRAST-001",  # explicit contrast direction and reference level
     }
 )
@@ -540,6 +541,47 @@ _SEVERITY_MAP: dict[tuple[str, str], tuple[str, str]] = {
         "-1), so the design matrix has no reference-level coefficient and "
         "the declared contrast cannot be evaluated against a reference "
         "group as specified.",
+    ),
+    (
+        "REDUCED_NOT_NESTED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical with section 8.2: the reduced design matrix is "
+        "not nested in the full design matrix (rank(cbind(X_full, "
+        "X_reduced)) is below rank(X_full)), so the reduced column space is "
+        "not a subspace and the likelihood-ratio test is not valid as "
+        "specified.",
+    ),
+    (
+        "REDUCED_SAME_MODEL",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical with section 8.2: the full-minus-reduced rank "
+        "difference is 0, so the reduced model spans the same column space "
+        "as the full model and there is no joint null hypothesis for the "
+        "likelihood-ratio test to reject.",
+    ),
+    (
+        "REDUCED_RANK_DEFICIENT",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical with section 8.2: the reduced design matrix is "
+        "rank deficient (its QR rank is below its column count), so the "
+        "package full-rank requirement for the reduced fit is not met and "
+        "the likelihood-ratio test cannot be evaluated.",
+    ),
+    (
+        "REDUCED_NO_INTERCEPT_UNSUPPORTED",
+        "blocking",
+    ): (
+        CRITICAL,
+        "Spec 11.1 Critical: the reduced formula drops the intercept (0 or "
+        "-1), and version 1 does not support a no-intercept reduced model "
+        "in a nested likelihood-ratio test; the validator never changes a "
+        "formula.",
     ),
     # ----------------------------------------------------------- warnings
     (
